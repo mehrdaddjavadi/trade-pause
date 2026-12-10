@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">تریدپاز</string>
+    <string name="app_name_en">TradePause</string>
+    <string name="slogan_fa">قبل از معامله، مکث کن.</string>
+    <string name="slogan_en">Before You Trade. Think First.</string>
+    <string name="nav_dashboard">خانه</string>
+    <string name="nav_mindset">ذهنیت</string>
+    <string name="nav_trade_guard">محافظ معامله</string>
+    <string name="nav_journal">ژورنال</string>
+    <string name="nav_knowledge">دانش و آزمایشگاه</string>
+    <string name="insufficient_data_msg">برای ارزیابی دقیق‌تر، اطلاعات بیشتری ثبت کنید.</string>
+    <string name="onboarding_finish_title">آماده‌اید تصمیم‌های بهتری بگیرید؟</string>
+    <string name="onboarding_enter_btn">ورود به تریدپاز</string>
+    <string name="cd_app_logo">نشان تجاری تریدپاز</string>
+</resources>

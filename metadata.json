@@ -1,0 +1,6 @@
+{
+  "name": "تریدپاز",
+  "description": "سیستم هوشمند و کاملاً آفلاین تحلیل رفتار معامله‌گری، مدیریت ریسک، ژورنال معاملات و آزمایشگاه تصمیم‌گیری",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,145 @@
+{
+  "content_version": "1.0.0-fa-draft",
+  "references": [
+    {
+      "source_id": "R01",
+      "type": "کتاب",
+      "authors": "Daniel Kahneman",
+      "year": 2011,
+      "title": "Thinking, Fast and Slow",
+      "details": "New York: Farrar, Straus and Giroux.",
+      "scope_fa": "دوگانه تفکر سریع و آهسته، اکتشاف‌ها، اعتمادبه‌نفس، قضاوت و تصمیم‌گیری.",
+      "url": ""
+    },
+    {
+      "source_id": "R02",
+      "type": "مقاله پژوهشی",
+      "authors": "Daniel Kahneman; Amos Tversky",
+      "year": 1979,
+      "title": "Prospect Theory: An Analysis of Decision under Risk",
+      "details": "Econometrica, 47(2), 263–292. DOI: 10.2307/1914185",
+      "scope_fa": "نظریه چشم‌انداز، نقطه مرجع، وزن‌دهی احتمالات و زیان‌گریزی.",
+      "url": "https://doi.org/10.2307/1914185"
+    },
+    {
+      "source_id": "R03",
+      "type": "مقاله پژوهشی",
+      "authors": "Amos Tversky; Daniel Kahneman",
+      "year": 1974,
+      "title": "Judgment under Uncertainty: Heuristics and Biases",
+      "details": "Science, 185(4157), 1124–1131. DOI: 10.1126/science.185.4157.1124",
+      "scope_fa": "میان‌بُرهای دسترس‌پذیری، نمایندگی و لنگراندازی.",
+      "url": "https://doi.org/10.1126/science.185.4157.1124"
+    },
+    {
+      "source_id": "R04",
+      "type": "مقاله پژوهشی",
+      "authors": "Daniel Kahneman",
+      "year": 2003,
+      "title": "Maps of Bounded Rationality: Psychology for Behavioral Economics",
+      "details": "American Economic Review, 93(5), 1449–1475. DOI: 10.1257/000282803322655392",
+      "scope_fa": "عقلانیت محدود، قضاوت و کاربرد روان‌شناسی در اقتصاد.",
+      "url": "https://doi.org/10.1257/000282803322655392"
+    },
+    {
+      "source_id": "R05",
+      "type": "مرور علمی",
+      "authors": "Nicholas Barberis; Richard Thaler",
+      "year": 2003,
+      "title": "A Survey of Behavioral Finance",
+      "details": "Handbook of the Economics of Finance, Vol. 1B, pp. 1053–1128. DOI: 10.1016/S1574-0102(03)01027-6",
+      "scope_fa": "مرور جامع اقتصاد مالی رفتاری و کاربرد آن در رفتار سرمایه‌گذاران.",
+      "url": "https://doi.org/10.1016/S1574-0102(03)01027-6"
+    },
+    {
+      "source_id": "R06",
+      "type": "مقاله پژوهشی",
+      "authors": "Hersh Shefrin; Meir Statman",
+      "year": 1985,
+      "title": "The Disposition to Sell Winners Too Early and Ride Losers Too Long: Theory and Evidence",
+      "details": "The Journal of Finance, 40(3), 777–790. DOI: 10.1111/j.1540-6261.1985.tb05002.x",
+      "scope_fa": "اثر تمایلی، نگه‌داری زیان‌ده‌ها و فروش زودهنگام برنده‌ها.",
+      "url": "https://doi.org/10.1111/j.1540-6261.1985.tb05002.x"
+    },
+    {
+      "source_id": "R07",
+      "type": "مقاله پژوهشی",
+      "authors": "Terrance Odean",
+      "year": 1998,
+      "title": "Are Investors Reluctant to Realize Their Losses?",
+      "details": "The Journal of Finance, 53(5), 1775–1798. DOI: 10.1111/0022-1082.00072",
+      "scope_fa": "شواهد تجربی درباره تمایل سرمایه‌گذاران به تحقق سود و تعویق زیان.",
+      "url": "https://doi.org/10.1111/0022-1082.00072"
+    },
+    {
+      "source_id": "R08",
+      "type": "کتاب",
+      "authors": "Nassim Nicholas Taleb",
+      "year": 2001,
+      "title": "Fooled by Randomness",
+      "details": "New York: Random House; revised editions exist.",
+      "scope_fa": "نقش شانس، تصادف، سوگیری بقا و خطای نسبت‌دادن مهارت به نتایج کوتاه‌مدت.",
+      "url": ""
+    },
+    {
+      "source_id": "R09",
+      "type": "کتاب",
+      "authors": "Nassim Nicholas Taleb",
+      "year": 2007,
+      "title": "The Black Swan: The Impact of the Highly Improbable",
+      "details": "New York: Random House.",
+      "scope_fa": "رویدادهای نادر و پراثر، محدودیت پیش‌بینی و توضیح پسینی.",
+      "url": ""
+    },
+    {
+      "source_id": "R10",
+      "type": "کتاب",
+      "authors": "Nassim Nicholas Taleb",
+      "year": 2012,
+      "title": "Antifragile: Things That Gain from Disorder",
+      "details": "New York: Random House.",
+      "scope_fa": "شکنندگی، تاب‌آوری، پادشکنندگی و مواجهه با نوسان و اختلال.",
+      "url": ""
+    },
+    {
+      "source_id": "R11",
+      "type": "کتاب",
+      "authors": "Annie Duke",
+      "year": 2018,
+      "title": "Thinking in Bets: Making Smarter Decisions When You Don't Have All the Facts",
+      "details": "New York: Portfolio / Penguin.",
+      "scope_fa": "تصمیم‌گیری احتمالاتی، تفکیک کیفیت تصمیم از نتیجه و یادگیری از عدم‌قطعیت.",
+      "url": ""
+    },
+    {
+      "source_id": "R12",
+      "type": "کتاب کاربردی",
+      "authors": "Mark Douglas",
+      "year": 2000,
+      "title": "Trading in the Zone: Master the Market with Confidence, Discipline, and a Winning Attitude",
+      "details": "New York: Prentice Hall Press.",
+      "scope_fa": "انضباط معامله‌گری، پذیرش عدم‌قطعیت و ثبات اجرای سیستم؛ منبع کاربردی و نه پژوهش دانشگاهی.",
+      "url": ""
+    },
+    {
+      "source_id": "R13",
+      "type": "مقاله پژوهشی",
+      "authors": "Richard H. Thaler",
+      "year": 1985,
+      "title": "Mental Accounting and Consumer Choice",
+      "details": "Marketing Science, 4(3), 199–214. DOI: 10.1287/mksc.4.3.199",
+      "scope_fa": "حسابداری ذهنی و دسته‌بندی ذهنی پول و پیامدهای آن.",
+      "url": "https://doi.org/10.1287/mksc.4.3.199"
+    },
+    {
+      "source_id": "R14",
+      "type": "مقاله پژوهشی",
+      "authors": "Amos Tversky; Daniel Kahneman",
+      "year": 1981,
+      "title": "The Framing of Decisions and the Psychology of Choice",
+      "details": "Science, 211(4481), 453–458. DOI: 10.1126/science.7455683",
+      "scope_fa": "اثر چارچوب‌بندی در انتخاب و ارزیابی گزینه‌های هم‌ارز.",
+      "url": "https://doi.org/10.1126/science.7455683"
+    }
+  ]
+}

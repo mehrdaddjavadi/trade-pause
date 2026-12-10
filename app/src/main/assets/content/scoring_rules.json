@@ -1,0 +1,71 @@
+{
+  "product": "TradePause",
+  "content_version": "1.0.0-fa-draft",
+  "locale": "fa-IR",
+  "direction": "rtl",
+  "offline_first": true,
+  "ai_required": false,
+  "api_required": false,
+  "content_counts": {
+    "concepts": 50,
+    "questions": 450,
+    "scenarios": 100,
+    "references": 14
+  },
+  "assessment_design": {
+    "question_scale": [
+      {
+        "value": 0,
+        "label_fa": "هرگز"
+      },
+      {
+        "value": 1,
+        "label_fa": "به‌ندرت"
+      },
+      {
+        "value": 2,
+        "label_fa": "گاهی"
+      },
+      {
+        "value": 3,
+        "label_fa": "اغلب"
+      },
+      {
+        "value": 4,
+        "label_fa": "تقریباً همیشه"
+      }
+    ],
+    "scoring": {
+      "raw_per_item": "0..4",
+      "normalized_percent_formula": "(sum_of_answer_scores / (4 * answered_item_count)) * 100",
+      "suggested_bands": [
+        {
+          "min": 0,
+          "max": 24,
+          "label_fa": "فراوانی گزارش‌شده پایین",
+          "interpretation_fa": "در پاسخ‌های این نوبت رفتار هدف کمتر گزارش شده است."
+        },
+        {
+          "min": 25,
+          "max": 49,
+          "label_fa": "نشانه قابل‌توجه برای بازبینی",
+          "interpretation_fa": "برخی موقعیت‌ها ارزش توجه و تمرین دارند."
+        },
+        {
+          "min": 50,
+          "max": 74,
+          "label_fa": "فراوانی گزارش‌شده نسبتاً بالا",
+          "interpretation_fa": "این الگو در پاسخ‌ها تکرار شده؛ بهتر است با ژورنال تطبیق داده شود."
+        },
+        {
+          "min": 75,
+          "max": 100,
+          "label_fa": "فراوانی گزارش‌شده بالا",
+          "interpretation_fa": "این الگو در خودارزیابی پرتکرار است و ارزش بازبینی ساختارمند دارد."
+        }
+      ],
+      "caution_fa": "این بازه‌ها صرفاً قواعد محصول برای بازخورد آموزشی هستند؛ ابزار روان‌سنجی اعتبارسنجی‌شده، تشخیص بالینی یا پیش‌بینی عملکرد مالی نیستند. پیش از انتشار عمومی، بازبینی متخصص و آزمون کاربری لازم است."
+    },
+    "selection_guidance_fa": "برای هر نوبت ۵ تا ۱۲ سؤال مرتبط انتخاب شود. سؤال تکراری در یک نشست نمایش داده نشود. پاسخ‌های پرتکرار می‌توانند سؤال‌های تکمیلی همان مفهوم را فعال کنند، اما نتیجه باید با زبان احتمالی و غیرتشخیصی بیان شود."
+  }
+}

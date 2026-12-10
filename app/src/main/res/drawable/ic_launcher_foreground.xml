@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Protective shield silhouette within 66dp safe zone -->
+    <path
+        android:pathData="M54,25 L75,32.5 C76,49 71.5,67.5 54,82 C36.5,67.5 32,49 33,32.5 Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#FF17D6C8"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="36"
+                android:startY="26"
+                android:endX="72"
+                android:endY="80"
+                android:type="linear">
+                <item android:color="#FF192B40" android:offset="0.0" />
+                <item android:color="#FF0B1F36" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle inner shield bevel -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,29 L71,35.2 C71.8,49.5 68,65 54,77.2 C40,65 36.2,49.5 37,35.2 Z"
+        android:strokeWidth="0.8"
+        android:strokeColor="#40EAF1F8" />
+
+    <!-- Left Pause Bar + subtle candlestick upper wick -->
+    <path
+        android:fillColor="#FFEAF1F8"
+        android:pathData="M45.5,41 L49.5,41 A1.5,1.5 0 0,1 51,42.5 L51,63.5 A1.5,1.5 0 0,1 49.5,65 L45.5,65 A1.5,1.5 0 0,1 44,63.5 L44,42.5 A1.5,1.5 0 0,1 45.5,41 Z" />
+    <path
+        android:fillColor="#FF17D6C8"
+        android:pathData="M46.75,37 L48.25,37 L48.25,41 L46.75,41 Z" />
+
+    <!-- Right Pause Bar (Turquoise) + Amber decision inflection node -->
+    <path
+        android:fillColor="#FF17D6C8"
+        android:pathData="M58.5,41 L62.5,41 A1.5,1.5 0 0,1 64,42.5 L64,63.5 A1.5,1.5 0 0,1 62.5,65 L58.5,65 A1.5,1.5 0 0,1 57,63.5 L57,42.5 A1.5,1.5 0 0,1 58.5,41 Z" />
+    <!-- Amber decision pulse dot above right pause bar -->
+    <path
+        android:fillColor="#FFFFB84A"
+        android:pathData="M60.5,35.5 A2.3,2.3 0 1,1 60.49,35.5 Z" />
+    <!-- Subtle bottom wick connecting discipline to balance -->
+    <path
+        android:fillColor="#FFFFB84A"
+        android:pathData="M59.75,65 L61.25,65 L61.25,69 L59.75,69 Z" />
+</vector>

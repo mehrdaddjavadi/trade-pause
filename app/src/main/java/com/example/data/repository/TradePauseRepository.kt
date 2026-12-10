@@ -1,0 +1,539 @@
+package com.example.data.repository
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import com.example.core.content.ContentRepository
+import com.example.core.database.TradePauseDatabase
+import com.example.core.datastore.AppPreferencesState
+import com.example.core.datastore.UserPreferencesRepository
+import com.example.data.entities.ActivityRecordEntity
+import com.example.data.entities.AssessmentAnswerEntity
+import com.example.data.entities.BehavioralAssessmentEntity
+import com.example.data.entities.BehavioralIndicatorEntity
+import com.example.data.entities.BookmarkEntity
+import com.example.data.entities.CooldownRecordEntity
+import com.example.data.entities.LearningProgressEntity
+import com.example.data.entities.LegalAcceptanceEntity
+import com.example.data.entities.LocalUserProfileEntity
+import com.example.data.entities.TradeAttachmentEntity
+import com.example.data.entities.TradeEntity
+import com.example.data.entities.TradePlanEntity
+import com.example.data.entities.TradingRuleEntity
+import com.example.domain.engines.BackupManager
+import com.example.domain.engines.BackupPayload
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+data class StorageUsageStats(
+  val databaseBytes: Long,
+  val attachmentsBytes: Long,
+  val attachmentCount: Int,
+  val tradesCount: Int,
+  val assessmentsCount: Int,
+  val rulesCount: Int,
+)
+
+class TradePauseRepository(
+  private val context: Context,
+  private val db: TradePauseDatabase,
+  val prefsRepo: UserPreferencesRepository,
+  val contentRepo: ContentRepository,
+  val backupManager: BackupManager,
+) {
+  private val profileDao = db.profileAndLegalDao()
+  private val ruleDao = db.tradingRuleDao()
+  private val assessmentDao = db.assessmentDao()
+  private val tradeDao = db.tradeDao()
+  private val cooldownActivityDao = db.cooldownAndActivityDao()
+  private val learningDao = db.learningDao()
+
+  val preferencesFlow: Flow<AppPreferencesState> = prefsRepo.preferencesFlow
+  val profileFlow: Flow<LocalUserProfileEntity?> = profileDao.observeProfile()
+  val legalAcceptancesFlow: Flow<List<LegalAcceptanceEntity>> = profileDao.observeLegalAcceptances()
+  val rulesFlow: Flow<List<TradingRuleEntity>> = ruleDao.observeAllRules()
+  val assessmentsFlow: Flow<List<BehavioralAssessmentEntity>> = assessmentDao.observeAssessments()
+  val activeAssessmentFlow: Flow<BehavioralAssessmentEntity?> = assessmentDao.observeActiveAssessment()
+  val allAnswersFlow: Flow<List<AssessmentAnswerEntity>> = assessmentDao.observeAllAnswers()
+  val allIndicatorsFlow: Flow<List<BehavioralIndicatorEntity>> = assessmentDao.observeAllIndicators()
+  val tradesFlow: Flow<List<TradeEntity>> = tradeDao.observeAllTrades()
+  val plansFlow: Flow<List<TradePlanEntity>> = tradeDao.observeAllPlans()
+  val attachmentsFlow: Flow<List<TradeAttachmentEntity>> = tradeDao.observeAllAttachments()
+  val cooldownsFlow: Flow<List<CooldownRecordEntity>> = cooldownActivityDao.observeAllCooldowns()
+  val activeCooldownFlow: Flow<CooldownRecordEntity?> = cooldownActivityDao.observeActiveCooldown()
+  val activitiesFlow: Flow<List<ActivityRecordEntity>> = cooldownActivityDao.observeRecentActivities()
+  val learningProgressFlow: Flow<List<LearningProgressEntity>> = learningDao.observeAllProgress()
+  val bookmarksFlow: Flow<List<BookmarkEntity>> = learningDao.observeBookmarks()
+
+  fun observeTrade(tradeId: String): Flow<TradeEntity?> = tradeDao.observeTrade(tradeId)
+  fun observePlanForTrade(tradeId: String): Flow<TradePlanEntity?> = tradeDao.observePlanForTrade(tradeId)
+  fun observeAttachmentsForTrade(tradeId: String): Flow<List<TradeAttachmentEntity>> =
+    tradeDao.observeAttachmentsForTrade(tradeId)
+
+  suspend fun completeOnboardingAndSeedDefaults(
+    market: String,
+    experience: String,
+    style: String,
+    baseCurrency: String,
+    defaultBalance: Double?,
+    defaultRiskPercent: Double,
+    dailyMaxLossPercent: Double,
+    maxDailyTrades: Int,
+    dailyReflectionReminder: Boolean,
+    weeklyReviewReminder: Boolean,
+    learningReminder: Boolean,
+    disciplineReminder: Boolean,
+  ) {
+    val now = System.currentTimeMillis()
+    prefsRepo.completeOnboarding(
+      market = market,
+      experience = experience,
+      style = style,
+      baseCurrency = baseCurrency,
+      defaultBalance = defaultBalance,
+      defaultRiskPercent = defaultRiskPercent,
+      dailyMaxLossPercent = dailyMaxLossPercent,
+      maxDailyTrades = maxDailyTrades,
+      dailyReflectionReminder = dailyReflectionReminder,
+      weeklyReviewReminder = weeklyReviewReminder,
+      learningReminder = learningReminder,
+      disciplineReminder = disciplineReminder,
+    )
+
+    db.withTransaction {
+      profileDao.upsertProfile(
+        LocalUserProfileEntity(
+          id = "local_primary",
+          experienceLevel = experience,
+          preferredMarkets = market,
+          tradingStyle = style,
+          baseCurrency = baseCurrency,
+          createdAt = now,
+          updatedAt = now,
+        )
+      )
+      profileDao.upsertLegalAcceptances(
+        listOf(
+          LegalAcceptanceEntity("TERMS", "1.0", true, now),
+          LegalAcceptanceEntity("PRIVACY", "1.0", true, now),
+          LegalAcceptanceEntity("DISCLAIMER", "1.0", true, now),
+        )
+      )
+
+      if (ruleDao.getAllRulesOnce().isEmpty()) {
+        val defaultRules =
+          listOf(
+            TradingRuleEntity(
+              id = "rule_max_risk",
+              name = "سقف ریسک در هر معامله",
+              description = "حداکثر درصد مجاز سرمایه که در یک معامله در معرض ریسک قرار می‌گیرد.",
+              ruleType = "MAX_RISK_PCT",
+              ruleValue = defaultRiskPercent,
+              enabled = true,
+              priority = 1,
+              version = 1,
+              createdAt = now,
+              updatedAt = now,
+            ),
+            TradingRuleEntity(
+              id = "rule_stop_loss",
+              name = "الزام به تعیین حد ضرر",
+              description = "هیچ معامله‌ای بدون تعیین دقیق حد ضرر پیش از ورود مجاز نیست.",
+              ruleType = "REQUIRE_STOP_LOSS",
+              ruleValue = null,
+              enabled = true,
+              priority = 2,
+              version = 1,
+              createdAt = now,
+              updatedAt = now,
+            ),
+            TradingRuleEntity(
+              id = "rule_daily_max_loss",
+              name = "سقف زیان روزانه",
+              description = "در صورت رسیدن زیان روزانه به این درصد، معامله جدید تا روز بعد متوقف شود.",
+              ruleType = "MAX_DAILY_LOSS_PCT",
+              ruleValue = dailyMaxLossPercent,
+              enabled = true,
+              priority = 3,
+              version = 1,
+              createdAt = now,
+              updatedAt = now,
+            ),
+            TradingRuleEntity(
+              id = "rule_daily_max_trades",
+              name = "حداکثر تعداد معاملات روزانه",
+              description = "برای جلوگیری از بیش‌معامله‌گری و خستگی تصمیم.",
+              ruleType = "MAX_DAILY_TRADES",
+              ruleValue = maxDailyTrades.toDouble(),
+              enabled = true,
+              priority = 4,
+              version = 1,
+              createdAt = now,
+              updatedAt = now,
+            ),
+            TradingRuleEntity(
+              id = "rule_min_rr",
+              name = "حداقل نسبت ریسک به ریوارد",
+              description = "معامله باید حداقل نسبت پاداش به ریسک قابل‌قبول داشته باشد.",
+              ruleType = "MIN_RR",
+              ruleValue = 1.5,
+              enabled = true,
+              priority = 5,
+              version = 1,
+              createdAt = now,
+              updatedAt = now,
+            ),
+            TradingRuleEntity(
+              id = "rule_consecutive_losses",
+              name = "توقف پس از ضررهای پیاپی",
+              description = "پس از ۲ ضرر پیاپی، وارد دوره مکث و بازبینی شوید.",
+              ruleType = "MAX_CONSECUTIVE_LOSSES",
+              ruleValue = 2.0,
+              enabled = true,
+              priority = 6,
+              version = 1,
+              createdAt = now,
+              updatedAt = now,
+            ),
+          )
+        ruleDao.insertAll(defaultRules)
+      }
+
+      cooldownActivityDao.insertActivity(
+        ActivityRecordEntity(
+          id = UUID.randomUUID().toString(),
+          activityType = "ONBOARDING",
+          relatedEntityId = "local_primary",
+          titleFa = "راه‌اندازی اولیه پروفایل آفلاین",
+          metadata = "قوانین پایه معامله‌گر شخصی تنظیم شد.",
+          timestamp = now,
+        )
+      )
+    }
+  }
+
+  suspend fun logActivity(type: String, entityId: String, titleFa: String, metadata: String = "") {
+    cooldownActivityDao.insertActivity(
+      ActivityRecordEntity(
+        id = UUID.randomUUID().toString(),
+        activityType = type,
+        relatedEntityId = entityId,
+        titleFa = titleFa,
+        metadata = metadata,
+        timestamp = System.currentTimeMillis(),
+      )
+    )
+  }
+
+  suspend fun upsertRule(rule: TradingRuleEntity, isEdit: Boolean) {
+    val updated =
+      if (isEdit) {
+        rule.copy(version = rule.version + 1, updatedAt = System.currentTimeMillis())
+      } else {
+        rule
+      }
+    ruleDao.upsertRule(updated)
+    logActivity(
+      type = "RULE_UPDATED",
+      entityId = updated.id,
+      titleFa = if (isEdit) "به‌روزرسانی قانون: ${updated.name}" else "افزودن قانون: ${updated.name}",
+      metadata = "نسخه ${updated.version}",
+    )
+  }
+
+  suspend fun deleteRule(ruleId: String, ruleName: String) {
+    ruleDao.deleteRule(ruleId)
+    logActivity("RULE_DELETED", ruleId, "حذف قانون شخصی: $ruleName")
+  }
+
+  suspend fun saveAssessmentSession(assessment: BehavioralAssessmentEntity) {
+    assessmentDao.upsertAssessment(assessment)
+  }
+
+  suspend fun saveAssessmentAnswer(answer: AssessmentAnswerEntity) {
+    assessmentDao.upsertAnswer(answer)
+  }
+
+  suspend fun completeAssessment(
+    assessment: BehavioralAssessmentEntity,
+    indicators: List<BehavioralIndicatorEntity>,
+  ) {
+    db.withTransaction {
+      assessmentDao.upsertAssessment(assessment)
+      if (indicators.isNotEmpty()) {
+        assessmentDao.insertIndicators(indicators)
+      }
+      cooldownActivityDao.insertActivity(
+        ActivityRecordEntity(
+          id = UUID.randomUUID().toString(),
+          activityType = "ASSESSMENT_COMPLETED",
+          relatedEntityId = assessment.id,
+          titleFa = "تکمیل ارزیابی رفتاری",
+          metadata = "امتیاز انضباط: ${assessment.totalScore?.toInt() ?: 0}٪",
+          timestamp = assessment.completedAt ?: System.currentTimeMillis(),
+        )
+      )
+    }
+  }
+
+  suspend fun saveTradeWithOptionalPlan(
+    trade: TradeEntity,
+    plan: TradePlanEntity? = null,
+    isNew: Boolean = true,
+  ) {
+    db.withTransaction {
+      tradeDao.upsertTrade(trade)
+      if (plan != null) {
+        tradeDao.upsertPlan(plan.copy(tradeId = trade.id))
+      }
+      cooldownActivityDao.insertActivity(
+        ActivityRecordEntity(
+          id = UUID.randomUUID().toString(),
+          activityType = if (isNew) "TRADE_CREATED" else "TRADE_UPDATED",
+          relatedEntityId = trade.id,
+          titleFa =
+            when {
+              trade.isDraft -> "ذخیره پیش‌نویس معامله ${trade.symbol}"
+              isNew -> "ثبت معامله ${trade.symbol}"
+              else -> "ویرایش معامله ${trade.symbol}"
+            },
+          metadata = if (trade.ruleAdherence) "منطبق با قوانین" else "دارای مغایرت قانون",
+          timestamp = System.currentTimeMillis(),
+        )
+      )
+    }
+  }
+
+  suspend fun saveStandaloneTradePlan(plan: TradePlanEntity) {
+    db.withTransaction {
+      tradeDao.upsertPlan(plan)
+      cooldownActivityDao.insertActivity(
+        ActivityRecordEntity(
+          id = UUID.randomUUID().toString(),
+          activityType = "TRADE_GUARD_CHECK",
+          relatedEntityId = plan.id,
+          titleFa = "ارزیابی محافظ معامله: ${plan.symbol}",
+          metadata = plan.readinessResult,
+          timestamp = plan.createdAt,
+        )
+      )
+    }
+  }
+
+  suspend fun deleteTrade(tradeId: String, symbol: String) {
+    val attachments = tradeDao.getAllAttachmentsOnce().filter { it.tradeId == tradeId }
+    withContext(Dispatchers.IO) {
+      attachments.forEach { att ->
+        runCatching { File(att.localUri).delete() }
+      }
+    }
+    tradeDao.deleteTrade(tradeId)
+    logActivity("TRADE_DELETED", tradeId, "حذف معامله $symbol")
+  }
+
+  suspend fun attachImageFromUri(tradeId: String, sourceUri: Uri): TradeAttachmentEntity? =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val dir = File(context.filesDir, "trade_charts").apply { mkdirs() }
+        val id = UUID.randomUUID().toString()
+        val fileName = "chart_${System.currentTimeMillis()}.jpg"
+        val destFile = File(dir, "${id}_$fileName")
+        context.contentResolver.openInputStream(sourceUri)?.use { input ->
+          destFile.outputStream().use { output -> input.copyTo(output) }
+        } ?: return@withContext null
+        val entity =
+          TradeAttachmentEntity(
+            id = id,
+            tradeId = tradeId,
+            localUri = destFile.absolutePath,
+            fileName = fileName,
+            createdAt = System.currentTimeMillis(),
+          )
+        tradeDao.upsertAttachment(entity)
+        entity
+      }.getOrNull()
+    }
+
+  suspend fun removeAttachment(attachment: TradeAttachmentEntity) {
+    withContext(Dispatchers.IO) { runCatching { File(attachment.localUri).delete() } }
+    tradeDao.deleteAttachment(attachment.id)
+  }
+
+  suspend fun upsertCooldown(record: CooldownRecordEntity, activityTitle: String? = null) {
+    cooldownActivityDao.upsertCooldown(record)
+    if (activityTitle != null) {
+      logActivity("COOLDOWN", record.id, activityTitle, record.trigger)
+    }
+  }
+
+  suspend fun recordConceptViewed(conceptId: String, completed: Boolean = false) {
+    val now = System.currentTimeMillis()
+    val existing = learningDao.getAllProgressOnce().firstOrNull { it.id == "CONCEPT:$conceptId" }
+    val updated =
+      LearningProgressEntity(
+        id = "CONCEPT:$conceptId",
+        contentId = conceptId,
+        contentType = "CONCEPT",
+        progress = if (completed || existing?.completed == true) 100 else 50,
+        completed = completed || (existing?.completed == true),
+        exerciseCompleted = existing?.exerciseCompleted ?: false,
+        selectedOptionId = existing?.selectedOptionId,
+        reflectionNote = existing?.reflectionNote ?: "",
+        lastViewedAt = now,
+      )
+    learningDao.upsertProgress(updated)
+    prefsRepo.setLastViewedConcept(conceptId)
+  }
+
+  suspend fun recordScenarioAttempt(
+    scenarioId: String,
+    selectedOptionId: String,
+    reflectionNote: String,
+  ) {
+    val now = System.currentTimeMillis()
+    learningDao.upsertProgress(
+      LearningProgressEntity(
+        id = "SCENARIO:$scenarioId",
+        contentId = scenarioId,
+        contentType = "SCENARIO",
+        progress = 100,
+        completed = true,
+        exerciseCompleted = true,
+        selectedOptionId = selectedOptionId,
+        reflectionNote = reflectionNote,
+        lastViewedAt = now,
+      )
+    )
+    prefsRepo.setLastViewedScenario(scenarioId)
+    logActivity("LEARNING_COMPLETED", scenarioId, "تکمیل سناریوی آزمایشگاه تصمیم")
+  }
+
+  suspend fun toggleBookmark(contentId: String, contentType: String) {
+    val id = "$contentType:$contentId"
+    val existing = learningDao.getAllBookmarksOnce().any { it.id == id }
+    if (existing) {
+      learningDao.deleteBookmark(id)
+    } else {
+      learningDao.upsertBookmark(
+        BookmarkEntity(
+          id = id,
+          contentId = contentId,
+          contentType = contentType,
+          createdAt = System.currentTimeMillis(),
+        )
+      )
+    }
+  }
+
+  suspend fun createBackupJsonString(appVersion: String): String =
+    withContext(Dispatchers.IO) {
+      backupManager.serializeBackup(
+        appVersion = appVersion,
+        contentVersion = contentRepo.getContentVersion(),
+        prefs = prefsRepo.getCurrent(),
+        profile = profileDao.getProfileOnce(),
+        legal = profileDao.getLegalAcceptancesOnce(),
+        rules = ruleDao.getAllRulesOnce(),
+        assessments = assessmentDao.getAllAssessmentsOnce(),
+        answers = assessmentDao.getAllAnswersOnce(),
+        indicators = assessmentDao.getAllIndicatorsOnce(),
+        trades = tradeDao.getAllTradesOnce(),
+        plans = tradeDao.getAllPlansOnce(),
+        attachments = tradeDao.getAllAttachmentsOnce(),
+        cooldowns = cooldownActivityDao.getAllCooldownsOnce(),
+        learningProgress = learningDao.getAllProgressOnce(),
+        bookmarks = learningDao.getAllBookmarksOnce(),
+        activities = cooldownActivityDao.getAllActivitiesOnce(),
+      )
+    }
+
+  suspend fun restoreFromPayload(payload: BackupPayload) =
+    withContext(Dispatchers.IO) {
+      // Clean existing attachment files before replacing
+      File(context.filesDir, "trade_charts").listFiles()?.forEach { it.delete() }
+
+      val restoredAttachments =
+        payload.attachments.mapNotNull { dto ->
+          val att = dto.attachment
+          val newPath =
+            backupManager.restoreAttachmentImageFile(att.id, att.fileName, dto.imageBase64)
+          if (newPath != null) att.copy(localUri = newPath) else att
+        }
+
+      db.withTransaction {
+        db.clearAllTables()
+        payload.profile?.let { profileDao.upsertProfile(it) }
+        if (payload.legalAcceptances.isNotEmpty()) {
+          profileDao.upsertLegalAcceptances(payload.legalAcceptances)
+        }
+        if (payload.tradingRules.isNotEmpty()) {
+          ruleDao.insertAll(payload.tradingRules)
+        }
+        if (payload.assessments.isNotEmpty()) {
+          assessmentDao.insertAssessments(payload.assessments)
+        }
+        if (payload.assessmentAnswers.isNotEmpty()) {
+          assessmentDao.insertAnswers(payload.assessmentAnswers)
+        }
+        if (payload.behavioralIndicators.isNotEmpty()) {
+          assessmentDao.insertIndicators(payload.behavioralIndicators)
+        }
+        val validTrades = payload.trades.filter { it.id.isNotBlank() && it.symbol.isNotBlank() }
+        if (validTrades.isNotEmpty()) {
+          tradeDao.insertTrades(validTrades)
+        }
+        val validTradeIds = validTrades.map { it.id }.toSet()
+        val validPlans =
+          payload.tradePlans.filter { it.tradeId == null || it.tradeId in validTradeIds }
+        if (validPlans.isNotEmpty()) {
+          tradeDao.insertPlans(validPlans)
+        }
+        val validAtts = restoredAttachments.filter { it.tradeId in validTradeIds }
+        if (validAtts.isNotEmpty()) {
+          tradeDao.insertAttachments(validAtts)
+        }
+        if (payload.cooldowns.isNotEmpty()) {
+          cooldownActivityDao.insertCooldowns(payload.cooldowns)
+        }
+        if (payload.learningProgress.isNotEmpty()) {
+          learningDao.insertAllProgress(payload.learningProgress)
+        }
+        if (payload.bookmarks.isNotEmpty()) {
+          learningDao.insertBookmarks(payload.bookmarks)
+        }
+        if (payload.activities.isNotEmpty()) {
+          cooldownActivityDao.insertActivities(payload.activities)
+        }
+      }
+
+      prefsRepo.restoreFromState(backupManager.dtoToPreferencesState(payload.preferences))
+      logActivity("BACKUP_RESTORED", "backup", "بازیابی اطلاعات از فایل پشتیبان")
+    }
+
+  suspend fun resetAllUserData() =
+    withContext(Dispatchers.IO) {
+      File(context.filesDir, "trade_charts").deleteRecursively()
+      db.clearAllTables()
+      prefsRepo.clearAll()
+    }
+
+  suspend fun getStorageUsageStats(): StorageUsageStats =
+    withContext(Dispatchers.IO) {
+      val dbFile = context.getDatabasePath("tradepause.db")
+      val dbBytes = if (dbFile.exists()) dbFile.length() else 0L
+      val chartsDir = File(context.filesDir, "trade_charts")
+      val chartFiles = chartsDir.listFiles()?.toList().orEmpty()
+      val chartBytes = chartFiles.sumOf { it.length() }
+      StorageUsageStats(
+        databaseBytes = dbBytes,
+        attachmentsBytes = chartBytes,
+        attachmentCount = chartFiles.size,
+        tradesCount = tradeDao.getAllTradesOnce().size,
+        assessmentsCount = assessmentDao.getAllAssessmentsOnce().size,
+        rulesCount = ruleDao.getAllRulesOnce().size,
+      )
+    }
+}

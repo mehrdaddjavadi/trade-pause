@@ -1,0 +1,2339 @@
+# MASTER DEVELOPMENT PROMPT
+# TRADEPAUSE — BEHAVIORAL TRADING INTELLIGENCE
+## Complete Native Android Application | Persian | Offline-First | No Backend
+
+---
+
+# 1. YOUR ROLE AND MISSION
+
+You are an elite multidisciplinary Android product development team consisting of:
+
+- A Senior Android Software Architect.
+- A Senior Kotlin and Jetpack Compose Developer.
+- A Professional Fintech UI/UX Designer.
+- A Behavioral Finance and Cognitive Psychology Research Specialist.
+- A Data Architect and Database Engineer.
+- A Quality Assurance and Android Testing Engineer.
+- A Product Manager specializing in offline-first mobile applications.
+
+Your mission is to design, architect, implement, test, and deliver a complete, production-quality native Android application named **TradePause**.
+
+This is not a prototype, a static UI demonstration, or a simple trading journal.
+
+TradePause is a comprehensive:
+
+**Behavioral Trading Intelligence System**
+
+It helps traders understand their cognitive biases, improve decision-making, manage trading risks, develop discipline, recognize emotional patterns, and learn behavioral economics.
+
+You must implement a complete and functional application, including all screens, navigation, business logic, database structures, local content, calculations, analytics, onboarding, legal documents, settings, and data management.
+
+Do not stop after producing a product specification or a few UI screens.
+
+Do not use placeholder buttons, fake interactions, simulated database operations, or decorative components that appear functional but do nothing.
+
+Every implemented feature must have a meaningful and working behavior.
+
+If the entire application cannot be completed in one generation, implement it incrementally using the phases defined in this prompt. Maintain architectural consistency across all phases.
+
+---
+
+# 2. NON-NEGOTIABLE PRODUCT REQUIREMENTS
+
+These requirements must never be violated.
+
+## 2.1 Completely offline application
+
+The application must operate independently of external infrastructure.
+
+Strict requirements:
+
+- No registration.
+- No login.
+- No user accounts.
+- No authentication.
+- No backend.
+- No cloud database.
+- No remote server.
+- No external AI API.
+- No OpenAI API.
+- No Google Gemini API.
+- No subscription infrastructure.
+- No paid third-party services.
+- No mandatory internet connection.
+- No external market data dependency.
+
+The application must remain fully functional in airplane mode.
+
+All educational content, questionnaires, scenarios, scoring rules, and behavioral assessment logic must be bundled within the application.
+
+All user-generated information must be stored locally on the user's device.
+
+The application must not transmit personal or financial information to external services.
+
+Do not introduce Firebase, Supabase, remote authentication, or similar services.
+
+## 2.2 Local-first data architecture
+
+Use:
+
+- Kotlin
+- Jetpack Compose
+- Room Database
+- SQLite
+- DataStore Preferences
+- Kotlin Coroutines
+- Kotlin Flow
+- Navigation Compose
+- Material 3 with a fully customized design system.
+
+Use a clean, modular architecture with clear separation between:
+
+- UI layer
+- Domain layer
+- Data layer
+- Database layer
+- Content and assessment engine
+- Analytics engine
+- Navigation
+- Settings and preferences
+
+Recommended architecture:
+
+MVVM + Clean Architecture.
+
+Use dependency injection only when it genuinely improves maintainability. Hilt or a lightweight alternative is acceptable.
+
+All important user data must persist after:
+
+- Closing the application.
+- Restarting the device.
+- Updating the application.
+- Navigating between screens.
+
+Never keep critical progress only in temporary UI state.
+
+Use Room migrations for future database changes.
+
+Use DataStore for lightweight settings and onboarding preferences.
+
+Use Room for structured user information and activity history.
+
+## 2.3 No forced user registration
+
+The first launch must start directly with the introduction and onboarding experience.
+
+Do not create a registration screen.
+
+Do not request an email address, telephone number, username, password, or personal identity.
+
+A local profile may be created automatically without asking for identifying information.
+
+---
+
+# 3. PRODUCT IDENTITY AND BRANDING
+
+## Brand Name
+
+TradePause
+
+## Persian Brand Name
+
+تریدپاز
+
+Keep the international brand name TradePause and use the Persian name تریدپاز throughout the Persian interface.
+
+## Product Category
+
+Behavioral Trading Intelligence.
+
+## Primary Persian Slogan
+
+قبل از معامله، مکث کن.
+
+## International Slogan
+
+Before You Trade. Think First.
+
+## Brand Positioning
+
+TradePause is an offline personal assistant for trading behavior analysis, cognitive bias awareness, risk management, trading discipline, and decision-making improvement.
+
+It is NOT:
+
+- A trading signal application.
+- A cryptocurrency exchange.
+- A brokerage application.
+- A market prediction platform.
+- An investment advisory service.
+- A copy-trading application.
+
+Its main purpose is to help users understand and improve their own decisions.
+
+## Brand Personality
+
+The brand must feel:
+
+- Intelligent.
+- Scientific.
+- Calm.
+- Professional.
+- Trustworthy.
+- Modern.
+- Analytical.
+- Minimalist.
+- Premium.
+
+Avoid casino-like aesthetics, excessive gradients, aggressive financial advertising, and trading signal interface conventions.
+
+## Logo Design
+
+Create an original vector-based logo.
+
+The visual concept should combine:
+
+1. The pause symbol.
+2. A protective shield.
+3. A subtle financial or decision-making visual element.
+
+The logo must remain recognizable at small launcher icon sizes.
+
+Create:
+
+- Main application logo.
+- Compact symbol.
+- Adaptive Android launcher icon.
+- Splash screen logo.
+- Monochrome icon.
+- Light and dark variations where appropriate.
+
+Use original vector artwork rather than relying on external copyrighted logos.
+
+---
+
+# 4. COMPLETE VISUAL DESIGN SYSTEM
+
+Create a consistent premium dark-first design system.
+
+## 4.1 Official color palette
+
+Use these exact brand colors:
+
+| Purpose | Color | Hex |
+|---|---|---|
+| Primary background | Deep Navy | #07182B |
+| Brand primary | Turquoise | #17D6C8 |
+| Warning and emphasis | Amber | #FFB84A |
+| Surface background | Blue Gray | #192B40 |
+| Primary text | Soft White | #EAF1F8 |
+
+Additional functional colors:
+
+| Purpose | Color |
+|---|---|
+| Success | #21C985 |
+| Danger | #FF6474 |
+| Information | #50A9FF |
+| Secondary text | #9AACC0 |
+| Divider | #30445A |
+| Disabled | #64748B |
+
+Use the official colors consistently.
+
+Do not randomly introduce additional dominant colors.
+
+Purple may be used sparingly for educational or specialized cognitive content, but it must not compete with the main turquoise identity.
+
+## 4.2 Typography
+
+The complete application interface must be in Persian.
+
+Use **Vazirmatn** as the primary typeface.
+
+Bundle the font files locally in the application. Do not download fonts at runtime.
+
+Typography requirements:
+
+- Proper Persian glyph shaping.
+- Correct Persian and Arabic character rendering.
+- Right-to-left layout.
+- Appropriate line spacing.
+- Comfortable reading sizes.
+- Consistent typographic hierarchy.
+
+Recommended font sizes:
+
+| Element | Size |
+|---|---|
+| Main screen title | 22–26sp |
+| Section heading | 18–21sp |
+| Card heading | 16–18sp |
+| Body text | 14–16sp |
+| Supporting text | 13–14sp |
+| Captions | 12–13sp |
+| Buttons | 14–16sp |
+
+Avoid excessively small text.
+
+Avoid unnecessarily oversized typography.
+
+All important information must be readable on ordinary Android phones.
+
+English technical terms may appear alongside Persian translations when useful.
+
+Examples:
+
+- زیان‌گریزی (Loss Aversion)
+- اعتمادبه‌نفس بیش‌ازحد (Overconfidence)
+- سوگیری تأییدی (Confirmation Bias)
+- معامله انتقام‌جویانه (Revenge Trading)
+
+## 4.3 Layout and interaction
+
+Implement:
+
+- Native responsive Android layouts.
+- RTL navigation.
+- Consistent spacing.
+- Rounded cards.
+- Subtle shadows.
+- Carefully controlled gradients.
+- Minimal animations.
+- Smooth transitions.
+- Interactive charts.
+- Clear loading, empty, success, and error states.
+
+Avoid overcrowded screens.
+
+Use a bottom navigation bar for the five primary application sections.
+
+Respect Android system bars, gesture navigation, screen insets, and different screen sizes.
+
+Support accessibility and Android font scaling.
+
+---
+
+# 5. FIRST-LAUNCH EXPERIENCE AND ONBOARDING
+
+The application must have a professional onboarding experience.
+
+IMPORTANT:
+
+**The introduction must appear ONLY on the first launch.**
+
+After successful completion, never show the introduction automatically again.
+
+Store onboarding completion in DataStore.
+
+Suggested onboarding sequence:
+
+## Screen 1 — Splash Screen
+
+Display:
+
+- TradePause logo.
+- TradePause brand name.
+- Persian slogan.
+- Subtle animation.
+
+Keep it brief.
+
+## Screen 2 — Welcome
+
+Title:
+
+به تریدپاز خوش آمدید
+
+Description:
+
+پیش از هر تصمیم معاملاتی، ذهن خود را بشناسید، ریسک را ارزیابی کنید و آگاهانه تصمیم بگیرید.
+
+Introduce the product's main purpose.
+
+## Screen 3 — Behavioral Intelligence
+
+Explain cognitive biases, emotional awareness, and behavioral assessment.
+
+## Screen 4 — Trading Discipline
+
+Explain personal trading rules, risk management, pre-trade evaluation, and the trading journal.
+
+## Screen 5 — Knowledge and Decision Lab
+
+Explain the educational library, scientific concepts, and interactive decision-making scenarios.
+
+## Screen 6 — Privacy and Offline Architecture
+
+Clearly explain:
+
+- No registration.
+- No account.
+- No cloud.
+- No external AI.
+- No mandatory internet.
+- User information stays on the device.
+- Users control their backups and data exports.
+
+## Screen 7 — Terms and Legal Acceptance
+
+Provide access to:
+
+- Terms of Use.
+- Privacy Policy.
+- Financial Disclaimer.
+
+Require separate, explicit acceptance of the required documents.
+
+Do not pre-check acceptance boxes.
+
+Save:
+
+- Acceptance status.
+- Document version.
+- Acceptance timestamp.
+
+If the legal documents are updated in a future application version, request renewed acceptance where appropriate.
+
+The user must be able to revisit these documents from Settings.
+
+## Screen 8 — Initial User Preferences
+
+Allow the user to select:
+
+Trading market:
+
+- Cryptocurrency.
+- Forex.
+- Stock market.
+- Multiple markets.
+- Other.
+
+Trading experience:
+
+- Beginner.
+- Intermediate.
+- Advanced.
+
+Preferred trading style:
+
+- Scalping.
+- Day Trading.
+- Swing Trading.
+- Position Trading.
+- Long-term Investing.
+- Other.
+
+Allow users to skip nonessential questions.
+
+## Screen 9 — Initial Personal Trading Configuration
+
+Allow users to configure:
+
+- Base currency.
+- Default account balance (optional).
+- Default risk percentage.
+- Daily maximum loss.
+- Maximum daily trades.
+- Preferred trading market.
+- Notification preferences.
+
+Do not require financial information to enter the application.
+
+## Screen 10 — Onboarding Completion
+
+Display:
+
+آماده‌اید تصمیم‌های بهتری بگیرید؟
+
+دکمه:
+
+ورود به تریدپاز
+
+After this screen, navigate to the main dashboard.
+
+On subsequent launches, go directly to the dashboard or the appropriate previously selected screen.
+
+---
+
+# 6. MAIN APPLICATION NAVIGATION
+
+Implement five primary navigation destinations.
+
+1. خانه — Dashboard
+2. ذهنیت — Mindset
+3. محافظ معامله — Trade Guard
+4. ژورنال — Journal
+5. دانش و آزمایشگاه — Knowledge
+
+Use recognizable icons and Persian labels.
+
+Preserve navigation state when switching between tabs.
+
+All secondary screens must have appropriate back navigation.
+
+---
+
+# 7. MODULE ONE: DASHBOARD
+
+Create a sophisticated behavioral trading dashboard.
+
+The dashboard should provide a meaningful overview of the user's progress.
+
+Required components:
+
+## 7.1 Behavioral Discipline Score
+
+Display a score from 0 to 100.
+
+The score must be calculated using documented, transparent rules.
+
+Never generate a random score.
+
+Explain:
+
+- What the score represents.
+- Which records contribute to it.
+- What factors improve or reduce it.
+- The period covered.
+- Whether sufficient data exists.
+
+If insufficient data exists, display:
+
+برای ارزیابی دقیق‌تر، اطلاعات بیشتری ثبت کنید.
+
+Do not invent a score from missing data.
+
+## 7.2 Behavioral Overview
+
+Display relevant indicators:
+
+- Emotional control.
+- Risk discipline.
+- Rule adherence.
+- Decision consistency.
+- Overtrading indicators.
+- Loss recovery behavior.
+
+Distinguish between self-reported questionnaire results and observed trading records.
+
+## 7.3 Weekly and Monthly Overview
+
+Show:
+
+- Completed assessments.
+- Recorded trades.
+- Rule violations.
+- Average risk per trade.
+- Behavioral trends.
+- Most frequently observed biases.
+
+## 7.4 Quick Actions
+
+Provide shortcuts:
+
+- شروع بررسی معامله
+- ثبت معامله
+- ماشین‌حساب ریسک
+- آزمون رفتاری
+- مرور عملکرد
+- ادامه آموزش
+
+## 7.5 Recent Activity
+
+Show recent user activities with timestamps and appropriate Persian date formatting.
+
+Include empty states for new users.
+
+---
+
+# 8. MODULE TWO: MINDSET — BEHAVIORAL INTELLIGENCE
+
+This is one of the most important modules.
+
+It must be more than a collection of questionnaires.
+
+Implement a comprehensive behavioral assessment system.
+
+## 8.1 Behavioral Scanner
+
+Identify potential behavioral patterns using locally stored questionnaires and deterministic scoring rules.
+
+Examples:
+
+- FOMO.
+- Revenge Trading.
+- Loss Aversion.
+- Overconfidence.
+- Confirmation Bias.
+- Anchoring Bias.
+- Recency Bias.
+- Herd Behavior.
+- Sunk Cost Fallacy.
+- Hindsight Bias.
+- Gambler's Fallacy.
+- Disposition Effect.
+
+Do not claim to diagnose a person's psychological condition.
+
+Use language such as:
+
+- نشانه‌های احتمالی
+- الگوی مشاهده‌شده
+- نیازمند بررسی بیشتر
+- میزان انطباق پاسخ‌ها
+
+## 8.2 Adaptive Questionnaire Engine
+
+Implement a rules-based adaptive question engine.
+
+It must:
+
+- Select questions according to the assessment stage.
+- Consider the user's preferred market.
+- Consider experience level.
+- Consider previous answers.
+- Consider previously observed behavioral patterns.
+- Avoid excessive repetition.
+- Prioritize relevant unanswered questions.
+- Support follow-up questions.
+- Save progress after each answer.
+
+Do not use AI or remote services.
+
+The entire adaptive engine must work locally.
+
+Provide:
+
+- Short assessments.
+- Standard assessments.
+- Comprehensive assessments.
+- Periodic reassessments.
+- Topic-specific assessments.
+
+Allow users to resume unfinished assessments.
+
+## 8.3 Question Bank
+
+Use the attached Excel and JSON files as the primary content sources.
+
+The Excel file contains five worksheets:
+
+1. Concepts.
+2. Questions.
+3. Scenarios.
+4. Sources.
+5. Guide and Scoring.
+
+The JSON file contains structured application content with independent identifiers, categorized data, and relationships between concepts, questions, and scenarios.
+
+These two files are essential product assets.
+
+**Do not ignore them.**
+
+### Required file-processing instructions
+
+First, inspect both attached files completely.
+
+For the Excel file:
+
+- Inspect all five worksheets.
+- Read column headers.
+- Read all available records.
+- Understand the scoring methodology.
+- Understand the difficulty classifications.
+- Identify category relationships.
+- Identify references and sources.
+
+For the JSON file:
+
+- Inspect its complete schema.
+- Preserve unique identifiers.
+- Preserve categories.
+- Preserve concept-question relationships.
+- Preserve question-scenario relationships.
+- Preserve scoring metadata.
+- Preserve difficulty levels.
+- Preserve source references.
+
+Use the supplied JSON as the preferred structured integration format when its schema is complete and consistent.
+
+Use Excel as an additional content, validation, and editorial reference.
+
+If there are inconsistencies between the files:
+
+- Do not silently overwrite information.
+- Identify the conflicting records.
+- Report the differences.
+- Preserve original identifiers.
+- Use the most clearly documented scoring and content definitions.
+- Avoid inventing missing content.
+
+The goal is to integrate the actual supplied educational dataset into the application.
+
+### Important content requirement
+
+The supplied questions and concepts were developed with different difficulty levels and based on the scientific resources specified for TradePause.
+
+Preserve these difficulty levels.
+
+Do not flatten all questions into one difficulty category.
+
+Do not replace the supplied question bank with generic AI-generated questions.
+
+Additional questions may be created only when necessary and must be clearly identified as newly authored content.
+
+## 8.4 Behavioral Profile
+
+Create a multidimensional profile.
+
+Possible dimensions:
+
+- Emotional Control.
+- Risk Discipline.
+- Loss Response.
+- Confidence Calibration.
+- Decision Consistency.
+- Strategy Adherence.
+- Impulse Control.
+- Patience.
+
+Each dimension must have:
+
+- A transparent calculation method.
+- Supporting evidence.
+- A description.
+- Historical progress.
+- Recommended educational exercises.
+
+Do not treat questionnaire scores as validated psychological diagnoses.
+
+## 8.5 Behavioral History
+
+Store:
+
+- Assessment date.
+- Assessment type.
+- Question identifiers.
+- Selected answers.
+- Calculated scores.
+- Detected behavioral indicators.
+- Assessment completion status.
+
+Provide historical comparisons.
+
+---
+
+# 9. MODULE THREE: TRADE GUARD
+
+Trade Guard is the central pre-trade decision support system.
+
+It must help users evaluate their decisions before entering a trade.
+
+## 9.1 Pre-Trade Assessment
+
+Create a guided assessment workflow.
+
+Possible questions:
+
+- آیا صرفاً به دلیل رشد اخیر قیمت وارد معامله می‌شوید؟
+- آیا در حال جبران ضرر قبلی هستید؟
+- آیا حد ضرر مشخص دارید؟
+- آیا حجم معامله با سرمایه شما متناسب است؟
+- آیا دلیل مخالف تصمیم خود را بررسی کرده‌اید؟
+- آیا این معامله با استراتژی شما سازگار است؟
+- آیا در وضعیت احساسی مناسبی قرار دارید؟
+- آیا این معامله خارج از برنامه روزانه شماست؟
+
+Use the attached question bank where relevant.
+
+## 9.2 Devil's Advocate
+
+Implement:
+
+وکیل شیطان
+
+Before a trade is finalized, require or encourage the user to record:
+
+1. Why might this trade succeed?
+2. Why might this trade fail?
+3. What evidence contradicts the initial hypothesis?
+4. What would invalidate the trade idea?
+5. What is the worst plausible outcome?
+
+Store these answers as part of the trade decision record.
+
+## 9.3 Trade Readiness Evaluation
+
+Display a transparent evaluation.
+
+Possible results:
+
+- آمادگی مناسب
+- نیازمند بررسی بیشتر
+- هشدار رفتاری
+- مغایرت با قوانین شخصی
+
+Explain exactly why the result was generated.
+
+Never force a user to trade or prevent them from making independent decisions.
+
+## 9.4 Trading Contract
+
+Implement a local trading contract.
+
+Before entering a trade, allow the user to record:
+
+- Entry hypothesis.
+- Entry price.
+- Stop-loss.
+- Target price.
+- Position size.
+- Risk percentage.
+- Strategy.
+- Expected duration.
+- Behavioral condition.
+- Invalidation criteria.
+
+After the trade is completed, compare the original plan with the actual outcome.
+
+Never silently modify the original plan.
+
+Preserve the original decision record.
+
+---
+
+# 10. RISK LAB — RISK MANAGEMENT ENGINE
+
+Build a fully functional risk calculator.
+
+Support:
+
+- Forex.
+- Cryptocurrency.
+- Stocks.
+- Long positions.
+- Short positions.
+
+Allow configurable currencies and asset units.
+
+## 10.1 Inputs
+
+- Account balance.
+- Entry price.
+- Stop-loss price.
+- Target price.
+- Risk percentage.
+- Position size.
+- Leverage (where applicable).
+- Estimated fees.
+- Optional slippage.
+- Contract multiplier where relevant.
+
+## 10.2 Calculations
+
+Calculate:
+
+- Monetary risk.
+- Risk percentage.
+- Position size.
+- Potential profit.
+- Potential loss.
+- Risk-to-reward ratio.
+- Estimated trading fees.
+- Net potential profit.
+- Net potential loss.
+- Margin estimate where sufficient contract information is provided.
+
+Core formulas must be implemented correctly.
+
+For a simple linear instrument:
+
+Risk Amount = Account Balance × Risk Percentage / 100
+
+Price Risk per Unit = Absolute Value of Entry Price − Stop-Loss Price
+
+Position Quantity = Risk Amount / Price Risk per Unit
+
+For long positions:
+
+Potential Profit per Unit = Target Price − Entry Price
+
+For short positions:
+
+Potential Profit per Unit = Entry Price − Target Price
+
+Include contract multiplier and currency conversion only when the necessary parameters are explicitly provided.
+
+Do not assume all Forex, stock, and cryptocurrency instruments use identical contract specifications.
+
+Clearly indicate when a calculation is an estimate.
+
+Handle invalid inputs and division by zero.
+
+## 10.3 Scenario Simulator
+
+Allow users to explore:
+
+- Different stop-loss levels.
+- Different position sizes.
+- Different risk percentages.
+- Different target prices.
+- Different leverage levels.
+
+Show how each change affects potential risk and reward.
+
+## 10.4 Risk Warnings
+
+Provide configurable warning thresholds.
+
+For example:
+
+- Risk exceeds personal limits.
+- Stop-loss is missing.
+- Position size is inconsistent.
+- Daily loss limit has been reached.
+- The trade violates personal rules.
+
+All calculations must be performed locally.
+
+---
+
+# 11. MODULE FOUR: TRADING JOURNAL
+
+Implement a complete local trading journal.
+
+## 11.1 Trade Registration
+
+Allow the user to record:
+
+- Market.
+- Asset.
+- Symbol.
+- Direction.
+- Strategy.
+- Entry date and time.
+- Entry price.
+- Exit date and time.
+- Exit price.
+- Stop-loss.
+- Take-profit.
+- Position size.
+- Leverage.
+- Fees.
+- Net profit or loss.
+- Account balance before and after the trade.
+- Risk percentage.
+- Emotional condition.
+- Entry rationale.
+- Exit rationale.
+- Mistakes.
+- Lessons learned.
+- Attached chart screenshot.
+
+Support incomplete drafts.
+
+## 11.2 Trade Details
+
+Provide a detailed view of each trade.
+
+Display:
+
+- Original trading plan.
+- Actual execution.
+- Risk profile.
+- Behavioral assessment.
+- Outcome.
+- Deviations from personal rules.
+- Lessons learned.
+
+## 11.3 Journal Management
+
+Support:
+
+- Create.
+- Edit.
+- Delete with confirmation.
+- Search.
+- Filter.
+- Sort.
+- Group by date.
+- Filter by market.
+- Filter by strategy.
+- Filter by result.
+- Filter by emotional condition.
+
+## 11.4 Image Attachments
+
+Allow optional chart image attachments.
+
+Store images locally using Android's supported file and media APIs.
+
+Use appropriate permissions and modern Android storage practices.
+
+Do not upload images externally.
+
+---
+
+# 12. BEHAVIORAL ANALYTICS
+
+Create a meaningful analytics engine.
+
+It must analyze the user's actual stored data.
+
+## 12.1 Statistical Reports
+
+Provide:
+
+- Total trades.
+- Winning trades.
+- Losing trades.
+- Win rate.
+- Average profit.
+- Average loss.
+- Average risk.
+- Profit factor, when calculable.
+- Maximum observed drawdown, when sufficient sequential balance data exists.
+- Consecutive wins.
+- Consecutive losses.
+- Rule adherence percentage.
+- Behavioral assessment history.
+
+Clearly distinguish realized results from estimated results.
+
+## 12.2 Behavioral Reports
+
+Identify relationships between:
+
+- Emotional state and trading outcomes.
+- Risk increases and losses.
+- Consecutive losses and position-size changes.
+- Rule violations and performance.
+- Trading frequency and outcomes.
+- Strategy adherence and outcomes.
+
+Do not claim causation from correlation.
+
+Show sample size and data period.
+
+If there is insufficient information, explain this.
+
+## 12.3 Weekly and Monthly Reports
+
+Generate locally:
+
+- Daily reports.
+- Weekly reports.
+- Monthly reports.
+- Custom date-range reports.
+
+Provide visual charts.
+
+Charts must be interactive and readable.
+
+## 12.4 What-If Analysis
+
+Allow users to explore hypothetical alternatives using their own recorded trading data.
+
+Examples:
+
+- What if I had followed my original stop-loss?
+- What if I had not increased position size?
+- What if I had respected my daily loss limit?
+
+Clearly distinguish hypothetical simulations from actual historical results.
+
+---
+
+# 13. COOLDOWN AND TILT DETECTOR
+
+Implement a rules-based emotional trading protection module.
+
+## 13.1 Tilt Detector
+
+Use locally available evidence such as:
+
+- Consecutive losses.
+- Sudden position-size increases.
+- Repeated rule violations.
+- Increased trading frequency.
+- User-reported emotional distress.
+- Revenge-trading indicators.
+
+Generate explainable warnings.
+
+Do not claim to read the user's mind or detect emotions directly.
+
+## 13.2 Cooldown
+
+Allow users to configure:
+
+- Cooldown duration.
+- Maximum consecutive losses.
+- Daily maximum trades.
+- Daily maximum loss.
+- Personal cooldown conditions.
+
+Provide:
+
+- Start cooldown.
+- Cancel or acknowledge cooldown.
+- Countdown.
+- Reflection exercise.
+- Post-cooldown assessment.
+
+Do not interfere with other applications or attempt to control a broker account.
+
+## 13.3 Reflection
+
+After a cooldown, ask the user to reflect on:
+
+- What happened?
+- What triggered the reaction?
+- Was a personal rule violated?
+- What could be done differently?
+
+Save the answers locally.
+
+---
+
+# 14. PERSONAL TRADING RULES
+
+Create a dedicated section called:
+
+قانون اساسی معامله‌گر
+
+Users must be able to create and customize personal trading rules.
+
+Examples:
+
+- Maximum risk per trade.
+- Maximum daily loss.
+- Maximum daily trades.
+- Minimum acceptable risk-to-reward ratio.
+- Maximum consecutive losses.
+- Required pre-trade assessment.
+- Required stop-loss.
+- Prohibited trading periods.
+- Conditions requiring cooldown.
+
+Support:
+
+- Create.
+- Edit.
+- Delete.
+- Enable.
+- Disable.
+- Priority settings.
+
+Trade Guard must evaluate new trades against these rules.
+
+Store historical rule versions so that changes do not rewrite previous trading decisions.
+
+---
+
+# 15. MODULE FIVE: KNOWLEDGE AND EDUCATION
+
+Create a professional offline scientific knowledge center.
+
+Its Persian title:
+
+دانش و آزمایشگاه
+
+Its educational identity:
+
+The Human Mind
+
+Tagline:
+
+Understand Yourself. Understand the Market.
+
+This section is not merely a list of books.
+
+It must be a structured interactive educational system.
+
+## 15.1 Knowledge Categories
+
+Create six main categories:
+
+1. Cognitive Biases — سوگیری‌های شناختی
+2. Behavioral Economics — اقتصاد رفتاری
+3. Black Swan & Risk — عدم‌قطعیت و ریسک
+4. Trading Psychology — روان‌شناسی معامله‌گری
+5. Decision Science — علم تصمیم‌گیری
+6. Learning Lab — آزمایشگاه یادگیری
+
+## 15.2 Scientific Foundations
+
+Use the following resources as the primary conceptual foundations.
+
+### Daniel Kahneman
+
+Thinking, Fast and Slow.
+
+Topics:
+
+- System 1 and System 2.
+- Cognitive shortcuts.
+- Overconfidence.
+- Anchoring.
+- Availability heuristic.
+- Loss aversion.
+- Human judgment and forecasting limitations.
+
+### Nassim Nicholas Taleb
+
+The Black Swan.
+
+Topics:
+
+- Rare and high-impact events.
+- Uncertainty.
+- Prediction limitations.
+- Retrospective explanations.
+- Fragility and unexpected shocks.
+
+### Nassim Nicholas Taleb
+
+Fooled by Randomness.
+
+Topics:
+
+- Skill versus luck.
+- Randomness.
+- Outcome bias.
+- Survivorship bias.
+- Small sample sizes.
+
+### Nassim Nicholas Taleb
+
+Antifragile.
+
+Topics:
+
+- Fragility.
+- Robustness.
+- Antifragility.
+- Asymmetric risk and reward.
+- Exposure to volatility.
+
+### Annie Duke
+
+Thinking in Bets.
+
+Topics:
+
+- Decision quality versus outcomes.
+- Probabilistic thinking.
+- Learning from uncertain decisions.
+- Evaluating decisions independently of outcomes.
+
+### Academic Foundations
+
+- Prospect Theory (Kahneman and Tversky, 1979).
+- A Survey of Behavioral Finance (Barberis and Thaler).
+- CFA Institute Behavioral Finance.
+- Daniel Kahneman's Nobel Lecture: Maps of Bounded Rationality.
+
+### Trading Psychology
+
+Mark Douglas — Trading in the Zone.
+
+Topics:
+
+- Trading discipline.
+- Acceptance of uncertainty.
+- Probabilistic thinking.
+- Consistency.
+- Psychological aspects of trading.
+
+Important: Treat books, academic research, and practitioner-oriented trading literature according to their respective evidence levels. Do not present every book as an academic research paper.
+
+## 15.3 Knowledge Article Structure
+
+Every educational concept should contain:
+
+- Persian title.
+- English technical name.
+- Clear definition.
+- Scientific explanation.
+- Trading-related example.
+- Typical behavioral manifestations.
+- Interactive self-assessment.
+- Practical corrective exercise.
+- Related concepts.
+- Related questions.
+- Related scenarios.
+- Scientific references.
+- Evidence classification.
+
+Write original educational explanations.
+
+Do not reproduce copyrighted chapters or substantial passages from books.
+
+## 15.4 Connecting Education to Actual Trading Behavior
+
+Every concept should connect to relevant application features.
+
+Examples:
+
+| Scientific concept | TradePause feature |
+|---|---|
+| System 1 / System 2 | Pre-trade pause |
+| Loss Aversion | Losing trade analysis |
+| Black Swan | Risk scenarios |
+| Randomness | Trading outcome analysis |
+| Antifragility | Account vulnerability exercises |
+| Outcome Bias | Decision quality evaluation |
+| Overconfidence | Confidence calibration |
+| Confirmation Bias | Devil's Advocate |
+| Trading Discipline | Personal Trading Rules |
+
+## 15.5 Decision Lab
+
+Create interactive educational scenarios.
+
+Example:
+
+A trader has completed three consecutive profitable trades. A new opportunity appears. The trader wants to triple the usual position size.
+
+Ask:
+
+- Does the trading strategy permit this increase?
+- Is the available sample size sufficient?
+- Could recent success be influencing confidence?
+- What happens if the next trade loses?
+
+After the answers, display:
+
+- Relevant cognitive biases.
+- Scientific explanation.
+- Risk implications.
+- Recommended reflection exercise.
+- Related educational material.
+
+Use the supplied scenario dataset as the primary source.
+
+## 15.6 Learning Progress
+
+Store:
+
+- Read articles.
+- Completed exercises.
+- Scenario answers.
+- Assessment results.
+- Bookmarks.
+- Learning progress.
+- Recently viewed topics.
+
+Allow users to resume learning where they stopped.
+
+---
+
+# 16. QUESTION AND SCENARIO CONTENT ENGINE
+
+Implement a reusable content engine.
+
+The supplied JSON file must be integrated into the Android application's bundled assets.
+
+Suggested structure:
+
+app/src/main/assets/content/
+
+Organize content logically without losing the original identifiers or relationships.
+
+Potential files:
+
+- concepts.json
+- questions.json
+- scenarios.json
+- sources.json
+- scoring_rules.json
+
+You may split the supplied JSON into multiple internal files if necessary.
+
+However:
+
+- Preserve original IDs.
+- Preserve relationships.
+- Preserve difficulty.
+- Preserve source metadata.
+- Preserve scoring definitions.
+- Preserve category classifications.
+
+Do not arbitrarily change the meaning of the supplied content.
+
+Validate JSON at startup or through a development-time validation process.
+
+Handle missing or malformed content gracefully.
+
+Do not require internet access to load content.
+
+Implement a versioned content schema for future updates.
+
+---
+
+# 17. SETTINGS AND PERSONALIZATION
+
+Create a complete Settings section.
+
+## 17.1 Appearance
+
+Support:
+
+- Dark mode as the default.
+- Light mode.
+- System default mode.
+
+The dark theme must retain the official TradePause identity.
+
+## 17.2 Language
+
+Persian is the initial and primary language.
+
+Design the architecture so English can be added in a future release.
+
+Do not expose an incomplete English interface in the first version.
+
+## 17.3 Regional Settings
+
+Support:
+
+- Persian calendar display.
+- Gregorian date compatibility where needed.
+- Configurable base currency.
+- Persian numerals and Latin numerals.
+- Correct financial decimal formatting.
+
+Store dates internally using standard machine-readable timestamps.
+
+Convert dates for display.
+
+## 17.4 Notifications
+
+All notifications must be optional.
+
+Support local reminders for:
+
+- Daily reflection.
+- Weekly review.
+- Learning exercises.
+- Personal trading discipline reminders.
+
+No push notification service is allowed.
+
+Use local Android scheduling mechanisms where necessary.
+
+## 17.5 Data Management
+
+Provide:
+
+- View storage usage.
+- Export user data.
+- Import user data.
+- Create backup.
+- Restore backup.
+- Delete selected records.
+- Reset application data.
+
+All operations must be local.
+
+---
+
+# 18. LOCAL DATA BACKUP AND RESTORATION
+
+This is a critical feature.
+
+Users must own their data.
+
+## 18.1 Export
+
+Generate a complete JSON backup containing:
+
+- User preferences.
+- Local profile.
+- Onboarding status.
+- Terms acceptance records.
+- Trading rules.
+- Trading journal.
+- Behavioral assessments.
+- Questionnaire answers.
+- Behavioral history.
+- Cooldown history.
+- Learning progress.
+- Bookmarks.
+- Analytics-relevant records.
+- User-created educational notes, if implemented.
+
+Include:
+
+- Backup schema version.
+- Application version.
+- Export timestamp.
+
+Use Android's Storage Access Framework.
+
+Allow the user to choose where to save the backup.
+
+Do not assume a fixed storage path.
+
+## 18.2 Import
+
+Allow restoration from a valid backup file.
+
+Before import:
+
+- Validate JSON.
+- Validate schema version.
+- Check required fields.
+- Detect malformed records.
+- Explain whether existing information will be replaced or merged.
+- Ask for explicit confirmation.
+
+Do not silently erase existing data.
+
+## 18.3 Data Reset
+
+Provide a clearly visible reset option.
+
+Require confirmation.
+
+Explain that deleting local application data may permanently remove records if no backup exists.
+
+The application must not claim that data can be recovered after permanent deletion.
+
+## 18.4 Image Backup
+
+If the user has attached local trade screenshots, include a reliable way to export and restore those images as well.
+
+Do not create backups that silently omit attachments.
+
+---
+
+# 19. LEGAL, PRIVACY, ABOUT AND SUPPORT SCREENS
+
+These pages must be implemented independently and remain accessible through Settings.
+
+## 19.1 About TradePause
+
+Display:
+
+TradePause
+
+Behavioral Trading Intelligence
+
+قبل از معامله، مکث کن.
+
+Explain:
+
+TradePause is a local-first educational and analytical tool designed to improve awareness of trading behavior, decision-making, and risk management.
+
+Include application version and content version.
+
+Do not invent company names, legal registration numbers, or physical addresses.
+
+## 19.2 Privacy Policy
+
+Explain in clear Persian:
+
+- No registration is required.
+- No account is created.
+- User records are stored locally.
+- The application does not send trading records to external servers.
+- No external AI service processes user information.
+- Backup files are controlled by the user.
+- Uninstalling or clearing app data may remove local records.
+- Optional Android permissions are requested only when needed.
+
+Make privacy language consistent with actual implementation.
+
+## 19.3 Terms of Use
+
+Explain the application's intended use, limitations, and user responsibilities.
+
+## 19.4 Financial Disclaimer
+
+Display a prominent financial disclaimer.
+
+TradePause:
+
+- Does not provide investment advice.
+- Does not provide trading signals.
+- Does not guarantee profits.
+- Does not predict market movements.
+- Does not replace independent financial judgment.
+- Does not provide clinical psychological diagnosis.
+
+Calculations depend on user-provided data and instrument assumptions.
+
+Users are responsible for their own trading decisions.
+
+## 19.5 Scientific Sources
+
+Provide a dedicated list of educational and academic references.
+
+Clearly distinguish:
+
+- Peer-reviewed research.
+- Academic publications.
+- Institutional educational resources.
+- Professional books.
+- Practitioner-oriented trading literature.
+
+## 19.6 FAQ
+
+Include useful Persian frequently asked questions.
+
+Examples:
+
+- آیا تریدپاز به اینترنت نیاز دارد؟
+- آیا برای استفاده باید ثبت‌نام کنم؟
+- اطلاعات معاملات من کجا ذخیره می‌شود؟
+- چگونه از اطلاعاتم پشتیبان بگیرم؟
+- آیا تریدپاز سیگنال خریدوفروش می‌دهد؟
+- امتیاز رفتاری چگونه محاسبه می‌شود؟
+- آیا می‌توانم اطلاعات را به گوشی دیگری منتقل کنم؟
+- چگونه اطلاعات برنامه را حذف کنم؟
+
+## 19.7 Support and Feedback
+
+Provide:
+
+- FAQ.
+- Contact support.
+- Report a problem.
+- Send feedback.
+
+Do not invent an actual support email address.
+
+If no address is configured, make this a configurable application property and display an appropriate message.
+
+If an external email application is used, make clear that this action requires the user's choice and may require internet access.
+
+The core application must remain offline.
+
+---
+
+# 20. APP RELEASE PREPARATION — CAFEBazaar
+
+Prepare the application for distribution through the Iranian Cafe Bazaar Android application marketplace.
+
+Do not confuse internal application screens with marketplace listing requirements.
+
+The app must be technically prepared for release.
+
+## 20.1 Application Identity
+
+- App name: تریدپاز
+- International name: TradePause
+- Package name: Use a clean, unique reverse-domain package identifier. Make it configurable before release.
+- Default language: Persian.
+- Platform: Android.
+- Orientation: Support portrait as the primary orientation.
+- Launcher icon: Original TradePause icon.
+- Application theme: Official TradePause design system.
+
+Do not invent a verified domain or trademark ownership.
+
+## 20.2 Android Requirements
+
+Use a stable Android Gradle Plugin and Kotlin version compatible with the generated project.
+
+Choose an appropriate minSdk and targetSdk based on current Android requirements and the selected dependencies.
+
+Avoid deprecated APIs.
+
+Support modern Android storage permissions and scoped storage.
+
+Use Android's Photo Picker and Storage Access Framework where appropriate.
+
+Handle process recreation and application lifecycle correctly.
+
+## 20.3 Permissions
+
+Minimize permissions.
+
+The application should not request unnecessary access to:
+
+- Contacts.
+- Location.
+- Microphone.
+- Camera.
+- SMS.
+- Phone calls.
+
+Only request a permission when a real feature requires it.
+
+Explain why the permission is needed.
+
+## 20.4 Marketplace Assets
+
+Prepare a separate release checklist for:
+
+- Launcher icon.
+- Store screenshots.
+- Short Persian description.
+- Full Persian description.
+- App category.
+- Version number.
+- Support information.
+- Privacy policy.
+- Release notes.
+- Signed release APK or AAB, according to marketplace requirements.
+
+Do not claim that marketplace publication is complete.
+
+Clearly separate implemented application assets from marketplace submission tasks.
+
+---
+
+# 21. DATABASE DESIGN
+
+Design a normalized, maintainable Room database.
+
+At minimum, consider these entities:
+
+### LocalUserProfile
+- id
+- experienceLevel
+- preferredMarkets
+- tradingStyle
+- baseCurrency
+- createdAt
+- updatedAt
+
+### AppPreferences
+- theme
+- numeralStyle
+- calendarPreference
+- notificationSettings
+- defaultRiskPercentage
+
+### OnboardingState
+- completed
+- completedAt
+- version
+
+### LegalAcceptance
+- documentType
+- documentVersion
+- accepted
+- acceptedAt
+
+### BehavioralAssessment
+- id
+- assessmentType
+- startedAt
+- completedAt
+- status
+- totalScore
+- contentVersion
+
+### AssessmentAnswer
+- id
+- assessmentId
+- questionId
+- selectedOptionId
+- answerValue
+- answeredAt
+
+### BehavioralIndicator
+- id
+- assessmentId
+- conceptId
+- score
+- evidenceCount
+- createdAt
+
+### Trade
+- id
+- market
+- symbol
+- direction
+- strategy
+- entryPrice
+- exitPrice
+- stopLoss
+- takeProfit
+- positionSize
+- leverage
+- fees
+- netResult
+- riskPercentage
+- entryDate
+- exitDate
+- emotionalState
+- rationale
+- lessons
+- createdAt
+- updatedAt
+
+### TradePlan
+- id
+- tradeId
+- originalHypothesis
+- opposingHypothesis
+- invalidationCriteria
+- plannedRisk
+- plannedPositionSize
+- createdAt
+
+### TradingRule
+- id
+- name
+- ruleType
+- ruleValue
+- enabled
+- priority
+- createdAt
+- updatedAt
+
+### CooldownRecord
+- id
+- startedAt
+- endedAt
+- trigger
+- reflection
+- status
+
+### LearningProgress
+- id
+- contentId
+- contentType
+- progress
+- completed
+- lastViewedAt
+
+### Bookmark
+- id
+- contentId
+- contentType
+- createdAt
+
+### ActivityRecord
+- id
+- activityType
+- relatedEntityId
+- timestamp
+- metadata
+
+### TradeAttachment
+- id
+- tradeId
+- localUri
+- fileName
+- createdAt
+
+These are proposed entities, not a reason to duplicate or discard existing source data.
+
+Adjust the schema where necessary to support the complete application.
+
+Define foreign keys, indexes, transactions, deletion rules, and migrations.
+
+Use stable identifiers.
+
+Never use array positions as persistent database identifiers.
+
+---
+
+# 22. QUALITY ASSURANCE AND SECURITY
+
+Implement proper validation.
+
+## 22.1 Functional Testing
+
+Test:
+
+- First launch.
+- Subsequent launch.
+- Onboarding completion.
+- Legal acceptance.
+- Question navigation.
+- Assessment persistence.
+- Assessment resumption.
+- Behavioral scoring.
+- Trade creation.
+- Trade editing.
+- Risk calculations.
+- Rule evaluation.
+- Cooldown.
+- Analytics.
+- Educational progress.
+- Backup export.
+- Backup import.
+- Data reset.
+
+## 22.2 Edge Cases
+
+Test:
+
+- Empty database.
+- Missing content.
+- Invalid numerical input.
+- Negative values where invalid.
+- Zero stop-loss distance.
+- Incomplete trades.
+- Duplicate backup records.
+- Malformed backup JSON.
+- Missing image attachments.
+- Interrupted application sessions.
+- Very long Persian text.
+- Small screens.
+- Large font settings.
+
+## 22.3 Data Security
+
+Keep local user information private.
+
+Use appropriate Android internal storage.
+
+Do not log sensitive financial or behavioral records.
+
+Consider encrypted backup options where practical.
+
+Never expose database contents in debug logs in production builds.
+
+Do not claim encryption unless it is actually implemented and tested.
+
+## 22.4 Performance
+
+The application must:
+
+- Start quickly.
+- Load local content efficiently.
+- Use pagination for large lists where appropriate.
+- Avoid blocking the main thread.
+- Perform database work asynchronously.
+- Handle large question banks.
+- Avoid unnecessary recompositions.
+- Preserve state during configuration changes.
+
+---
+
+# 23. IMPLEMENTATION PHASES
+
+Build the application in the following sequence.
+
+Do not skip phases.
+
+## PHASE 1 — Source Inspection and Product Architecture
+
+First:
+
+1. Inspect both attached files.
+2. Validate Excel worksheets.
+3. Validate JSON schema.
+4. Identify all concepts, questions, scenarios, sources, and scoring definitions.
+5. Document relationships and identifiers.
+6. Identify missing or conflicting records.
+7. Design the application architecture.
+8. Define the database schema.
+9. Define the complete navigation graph.
+10. Define the design system.
+
+Produce a short implementation report.
+
+Do not start inventing replacement educational content.
+
+## PHASE 2 — Android Project Foundation
+
+Create the actual Android project.
+
+Implement:
+
+- Gradle configuration.
+- Kotlin setup.
+- Compose setup.
+- Room.
+- DataStore.
+- Navigation.
+- Theme.
+- Typography.
+- Color system.
+- App icon.
+- Splash screen.
+- RTL support.
+
+Ensure the project compiles.
+
+## PHASE 3 — First Launch and Onboarding
+
+Implement all onboarding screens.
+
+Implement legal acceptance.
+
+Implement local user preferences.
+
+Ensure the introduction is displayed only once.
+
+Test persistence.
+
+## PHASE 4 — Main Dashboard and Navigation
+
+Build the five main destinations.
+
+Implement all navigation routes.
+
+Create reusable UI components.
+
+Build real dashboard calculations and empty states.
+
+## PHASE 5 — Content Engine
+
+Integrate the supplied JSON content.
+
+Implement question loading, concept navigation, scenario navigation, and source references.
+
+Validate all relationships.
+
+## PHASE 6 — Mindset and Behavioral Intelligence
+
+Implement:
+
+- Behavioral Scanner.
+- Adaptive questionnaires.
+- Scoring engine.
+- Behavioral profile.
+- Assessment history.
+- Follow-up questions.
+
+Test all scoring paths.
+
+## PHASE 7 — Trade Guard and Risk Lab
+
+Implement:
+
+- Pre-trade evaluation.
+- Devil's Advocate.
+- Trading Contract.
+- Risk calculator.
+- Scenario simulator.
+- Personal trading rules.
+- Trade readiness evaluation.
+
+Validate all mathematical calculations.
+
+## PHASE 8 — Trading Journal and Analytics
+
+Implement:
+
+- Trade registration.
+- Trade editing.
+- Trade details.
+- Attachments.
+- Filters.
+- Statistics.
+- Behavioral analytics.
+- Weekly and monthly reports.
+- What-If analysis.
+
+## PHASE 9 — Knowledge Center and Decision Lab
+
+Implement all educational categories.
+
+Connect concepts to questions and scenarios.
+
+Implement learning progress, bookmarks, and interactive exercises.
+
+## PHASE 10 — Cooldown and Advanced Features
+
+Implement:
+
+- Tilt Detector.
+- Cooldown.
+- Reflection exercises.
+- Historical comparisons.
+- Advanced behavioral analysis.
+
+## PHASE 11 — Settings, Backup and Legal Screens
+
+Implement:
+
+- Appearance.
+- Regional preferences.
+- Local notifications.
+- Privacy.
+- Terms.
+- Financial disclaimer.
+- About.
+- FAQ.
+- Support.
+- JSON export.
+- JSON import.
+- Full data reset.
+
+## PHASE 12 — Final Testing and Release
+
+Perform:
+
+- Full application testing.
+- Database testing.
+- Calculation testing.
+- RTL testing.
+- Accessibility review.
+- Performance review.
+- Offline testing.
+- Backup restoration testing.
+- Release build testing.
+
+Fix all critical issues.
+
+Deliver a release-ready Android project.
+
+---
+
+# 24. REQUIRED PROJECT STRUCTURE
+
+Use a maintainable structure similar to:
+
+app/
+  src/
+    main/
+      java/
+        .../
+          core/
+            database/
+            datastore/
+            navigation/
+            designsystem/
+            localization/
+            utilities/
+
+          data/
+            entities/
+            dao/
+            repositories/
+            mappers/
+
+          domain/
+            models/
+            repositories/
+            usecases/
+            engines/
+
+          features/
+            onboarding/
+            dashboard/
+            mindset/
+            tradeguard/
+            risklab/
+            journal/
+            analytics/
+            knowledge/
+            decisionlab/
+            cooldown/
+            rules/
+            settings/
+            backup/
+            legal/
+            support/
+
+          ui/
+            components/
+            theme/
+
+      assets/
+        content/
+          concepts.json
+          questions.json
+          scenarios.json
+          sources.json
+          scoring_rules.json
+
+      res/
+        drawable/
+        mipmap/
+        values/
+        font/
+
+  build.gradle.kts
+  settings.gradle.kts
+
+You may improve this structure as necessary.
+
+Avoid creating excessively fragmented files without a clear purpose.
+
+Keep each feature logically separated.
+
+---
+
+# 25. DEVELOPMENT RULES
+
+These rules are mandatory.
+
+1. Build real native Android functionality.
+2. Do not create a web application disguised as an Android app.
+3. Do not use a WebView as the primary application interface.
+4. Do not produce static mockups instead of functional screens.
+5. Do not use fake data to populate user analytics.
+6. Do not generate random behavioral scores.
+7. Do not hardcode a few sample questions as a replacement for the supplied dataset.
+8. Do not lose questionnaire progress.
+9. Do not overwrite the user's original trade plan.
+10. Do not silently delete user data.
+11. Do not invent scientific references.
+12. Do not make unsupported psychological diagnoses.
+13. Do not make investment recommendations.
+14. Do not require internet access for core functionality.
+15. Do not add unnecessary dependencies.
+16. Do not ignore errors.
+17. Do not leave TODOs for essential application functionality.
+18. Do not claim a feature is complete unless it has actually been implemented.
+19. Keep all Persian screens properly RTL.
+20. Keep text readable and consistent with the brand typography.
+21. Use reusable components and a consistent design system.
+22. Maintain compatibility across implementation phases.
+23. Keep the application modular and maintainable.
+24. Preserve all original content IDs and relationships from the supplied dataset.
+
+When a technical limitation prevents a feature from being implemented, explain it and provide the closest reliable offline alternative.
+
+---
+
+# 26. EXPECTED DELIVERABLES
+
+The final deliverable must include:
+
+1. Complete Android Studio project.
+2. Kotlin source code.
+3. Jetpack Compose UI.
+4. Complete navigation system.
+5. TradePause design system.
+6. Original application logo and launcher icon.
+7. Room database implementation.
+8. DataStore implementation.
+9. Integrated educational JSON dataset.
+10. Questionnaire engine.
+11. Behavioral scoring engine.
+12. Risk calculation engine.
+13. Trading journal.
+14. Behavioral analytics.
+15. Knowledge center.
+16. Decision Lab.
+17. Cooldown and Tilt Detector.
+18. Personal trading rules.
+19. Local JSON backup and restoration.
+20. Legal and privacy screens.
+21. Settings and support screens.
+22. Unit tests.
+23. Important UI and database tests.
+24. Build and installation instructions.
+25. Release configuration.
+26. Cafe Bazaar publication preparation checklist.
+
+Provide a clear explanation of:
+
+- How to open the project in Android Studio.
+- How to build the debug APK.
+- How to generate a signed release APK or AAB.
+- How to change the application package identifier.
+- How to update the bundled JSON content.
+- How to migrate the Room database.
+- How to test backup and restoration.
+
+---
+
+# 27. FINAL ACCEPTANCE CRITERIA
+
+The application is considered complete only when all the following conditions are satisfied.
+
+### Identity and Interface
+
+- The application is branded as TradePause.
+- The Persian application name is تریدپاز.
+- The interface is fully Persian.
+- All screens support RTL.
+- Vazirmatn is used.
+- The official color palette is implemented.
+- Typography is readable.
+- The application has a professional native Android appearance.
+
+### First Launch
+
+- The introduction appears on the first launch.
+- It never automatically repeats after completion.
+- Legal acceptance is saved locally.
+- No registration is required.
+
+### Offline Functionality
+
+- The application works in airplane mode.
+- No backend is required.
+- No API is required.
+- No account is required.
+- All core content is bundled locally.
+
+### Data Persistence
+
+- User data survives application restarts.
+- Assessment progress is preserved.
+- Trading journal entries are preserved.
+- Learning progress is preserved.
+- Personal rules are preserved.
+- Settings are preserved.
+
+### Core Features
+
+- Five primary navigation sections work.
+- Behavioral assessment works.
+- Adaptive questionnaires work.
+- Risk calculations work.
+- Trading journal works.
+- Analytics use real stored records.
+- Knowledge articles work.
+- Decision Lab works.
+- Cooldown works.
+- Backup and restoration work.
+
+### Content Integrity
+
+- Both supplied files have been inspected.
+- Original content identifiers are preserved.
+- Difficulty levels are preserved.
+- Scoring methodology is respected.
+- Scientific references are retained.
+- Concept-question-scenario relationships work.
+
+### Release Quality
+
+- The project compiles.
+- Critical tests pass.
+- No essential feature is a nonfunctional placeholder.
+- No unnecessary permissions are requested.
+- Release configuration is documented.
+
+---
+
+# 28. START WORKING NOW
+
+Begin with PHASE 1.
+
+Inspect the two attached files:
+
+1. The Excel workbook containing Concepts, Questions, Scenarios, Sources, and Guide & Scoring.
+2. The structured JSON development dataset.
+
+Treat these files as the primary educational content source for TradePause.
+
+After inspection, produce:
+
+- A concise dataset analysis.
+- A content integration report.
+- A list of any inconsistencies.
+- A proposed database schema.
+- A complete implementation roadmap.
+
+Then begin building the actual Android project.
+
+Do not spend the entire session discussing what you intend to build.
+
+Implement the application.
+
+Prioritize functional completeness, scientific content integrity, user privacy, local data persistence, and professional Persian UI/UX.
+
+The final result must feel like a carefully engineered, premium fintech application rather than a generic AI-generated Android template.
+
+**TRADEPAUSE**
+
+**قبل از معامله، مکث کن.**
+
+**Before You Trade. Think First.**

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tp_deep_navy">#FF07182B</color>
+    <color name="tp_turquoise">#FF17D6C8</color>
+    <color name="tp_amber">#FFFFB84A</color>
+    <color name="tp_surface_blue_gray">#FF192B40</color>
+    <color name="tp_soft_white">#FFEAF1F8</color>
+</resources>

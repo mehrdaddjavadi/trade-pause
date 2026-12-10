@@ -1,0 +1,71 @@
+package com.example.core.database
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import com.example.data.dao.AssessmentDao
+import com.example.data.dao.CooldownAndActivityDao
+import com.example.data.dao.LearningDao
+import com.example.data.dao.ProfileAndLegalDao
+import com.example.data.dao.TradeDao
+import com.example.data.dao.TradingRuleDao
+import com.example.data.entities.ActivityRecordEntity
+import com.example.data.entities.AssessmentAnswerEntity
+import com.example.data.entities.BehavioralAssessmentEntity
+import com.example.data.entities.BehavioralIndicatorEntity
+import com.example.data.entities.BookmarkEntity
+import com.example.data.entities.CooldownRecordEntity
+import com.example.data.entities.LearningProgressEntity
+import com.example.data.entities.LegalAcceptanceEntity
+import com.example.data.entities.LocalUserProfileEntity
+import com.example.data.entities.TradeAttachmentEntity
+import com.example.data.entities.TradeEntity
+import com.example.data.entities.TradePlanEntity
+import com.example.data.entities.TradingRuleEntity
+
+@Database(
+  entities = [
+    LocalUserProfileEntity::class,
+    LegalAcceptanceEntity::class,
+    TradingRuleEntity::class,
+    BehavioralAssessmentEntity::class,
+    AssessmentAnswerEntity::class,
+    BehavioralIndicatorEntity::class,
+    TradeEntity::class,
+    TradePlanEntity::class,
+    TradeAttachmentEntity::class,
+    CooldownRecordEntity::class,
+    LearningProgressEntity::class,
+    BookmarkEntity::class,
+    ActivityRecordEntity::class,
+  ],
+  version = 1,
+  exportSchema = false,
+)
+abstract class TradePauseDatabase : RoomDatabase() {
+  abstract fun profileAndLegalDao(): ProfileAndLegalDao
+  abstract fun tradingRuleDao(): TradingRuleDao
+  abstract fun assessmentDao(): AssessmentDao
+  abstract fun tradeDao(): TradeDao
+  abstract fun cooldownAndActivityDao(): CooldownAndActivityDao
+  abstract fun learningDao(): LearningDao
+
+  companion object {
+    @Volatile private var instance: TradePauseDatabase? = null
+
+    fun getInstance(context: Context): TradePauseDatabase {
+      return instance
+        ?: synchronized(this) {
+          instance
+            ?: Room.databaseBuilder(
+                context.applicationContext,
+                TradePauseDatabase::class.java,
+                "tradepause.db",
+              )
+              .build()
+              .also { instance = it }
+        }
+    }
+  }
+}
