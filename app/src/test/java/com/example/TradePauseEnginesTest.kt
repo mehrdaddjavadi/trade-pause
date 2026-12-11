@@ -1,7 +1,11 @@
 package com.example
 
+import com.example.core.content.BehavioralDimension
 import com.example.core.localization.NumeralStyle
 import com.example.core.localization.PersianUtils
+import com.example.data.entities.AssessmentAnswerEntity
+import com.example.data.entities.BehavioralAssessmentEntity
+import com.example.data.entities.StopLossStatus
 import com.example.data.entities.TradeEntity
 import com.example.data.entities.TradingRuleEntity
 import com.example.domain.engines.AnalyticsEngine
@@ -10,7 +14,9 @@ import com.example.domain.engines.PreTradeChecklistInput
 import com.example.domain.engines.ReadinessStatus
 import com.example.domain.engines.RiskCalculationInput
 import com.example.domain.engines.RiskCalculatorEngine
+import com.example.domain.engines.RiskDataState
 import com.example.domain.engines.RuleEvaluationEngine
+import com.example.domain.engines.ScoringEngine
 import com.example.domain.engines.TiltDetectorEngine
 import com.example.domain.engines.TradeDirection
 import org.junit.Assert.assertEquals
@@ -26,6 +32,7 @@ class TradePauseEnginesTest {
   private val analyticsEngine = AnalyticsEngine()
   private val ruleEngine = RuleEvaluationEngine()
   private val tiltEngine = TiltDetectorEngine()
+  private val scoringEngine = ScoringEngine()
 
   // 1. LONG trade without fees or slippage
   @Test
@@ -1060,6 +1067,188 @@ class TradePauseEnginesTest {
     assertFalse(res.dailyRisk.realizedDailyLossExceeded)
     assertEquals(2, res.dailyRisk.incompleteDataWarnings.size)
     assertEquals(ReadinessStatus.NEEDS_REVIEW, res.status)
+  }
+
+  // Scoring Test 1: 10 trades where only 4 have valid risk (3 compliant, 1 violation) and 6 are UNKNOWN
+  @Test
+  fun scoringEngine_partialRiskCoverage_excludesUnknownTradesFromComplianceDenominator() {
+    val baseTime = 1_700_000_000_000L
+    val trades =
+      listOf(
+        makeTrade("c1", net = 20.0, risk = 0.8, balAfter = null, time = baseTime + 1).copy(stopLoss = null),
+        makeTrade("c2", net = 15.0, risk = 1.0, balAfter = null, time = baseTime + 2).copy(stopLoss = null),
+        makeTrade("c3", net = -10.0, risk = 0.5, balAfter = null, time = baseTime + 3).copy(stopLoss = null),
+        makeTrade("v1", net = -30.0, risk = 2.5, balAfter = null, time = baseTime + 4).copy(stopLoss = null),
+      ) +
+        (1..6).map { idx ->
+          makeTrade("u$idx", net = 10.0, risk = 1.0, balAfter = null, time = baseTime + 10 + idx)
+            .copy(riskPercentage = null, stopLoss = null, stopLossStatus = StopLossStatus.UNKNOWN.name)
+        }
+
+    val coverage = scoringEngine.computeRiskAndStopLossCoverage(trades, defaultRiskLimitPct = 1.0)
+    assertEquals(10, coverage.totalRecordedTrades)
+    assertEquals(4, coverage.evaluatedRiskTrades)
+    assertEquals(6, coverage.unknownRiskTrades)
+    assertEquals(3, coverage.compliantRiskTrades)
+    assertEquals(1, coverage.violatedRiskTrades)
+    assertEquals(40.0, coverage.riskDataCoveragePercent, 1e-6)
+    assertEquals(75.0, coverage.riskCompliancePercent ?: 0.0, 1e-6) // 3/4, NEVER 9/10!
+    assertTrue(coverage.dataCoverageMessage.contains("4 از 10"))
+    assertTrue(coverage.dataCoverageMessage.contains("40"))
+
+    val summary = scoringEngine.computeDisciplineScore(emptyList(), emptyList(), trades, defaultRiskLimitPct = 1.0)
+    assertTrue(summary.hasSufficientData)
+    assertEquals(10, summary.totalRecordedTrades)
+    assertEquals(4, summary.evaluatedRiskTrades)
+    assertEquals(6, summary.unknownRiskTrades)
+    assertEquals(40.0, summary.riskDataCoveragePercent, 1e-6)
+    assertEquals(75.0, summary.riskCompliancePercent ?: 0.0, 1e-6)
+    assertEquals(75, summary.riskDisciplineSubscore)
+  }
+
+  // Scoring Test 2: When ALL trades have missing/invalid risk, compliance & risk subscore must be null (never 100)
+  @Test
+  fun scoringEngine_allUnknownRiskAndStopLoss_returnsNullComplianceAndRiskSubscore() {
+    val baseTime = 1_700_000_000_000L
+    val unknownTrades =
+      listOf(
+        makeTrade("u1", net = 10.0, risk = 1.0, balAfter = null, time = baseTime + 1)
+          .copy(riskPercentage = null, stopLoss = null, stopLossStatus = StopLossStatus.UNKNOWN.name),
+        makeTrade("u2", net = 20.0, risk = 1.0, balAfter = null, time = baseTime + 2)
+          .copy(riskPercentage = 0.0, stopLoss = null, stopLossStatus = StopLossStatus.UNKNOWN.name),
+        makeTrade("u3", net = -5.0, risk = 1.0, balAfter = null, time = baseTime + 3)
+          .copy(riskPercentage = Double.NaN, stopLoss = null, stopLossStatus = StopLossStatus.UNKNOWN.name),
+        makeTrade("u4", net = 15.0, risk = 1.0, balAfter = null, time = baseTime + 4)
+          .copy(riskPercentage = 150.0, stopLoss = null, stopLossStatus = StopLossStatus.UNKNOWN.name),
+      )
+
+    unknownTrades.forEach {
+      assertEquals(RiskDataState.UNKNOWN, scoringEngine.evaluateTradeRiskState(it, 1.0))
+    }
+    val coverage = scoringEngine.computeRiskAndStopLossCoverage(unknownTrades, 1.0)
+    assertEquals(0, coverage.evaluatedRiskTrades)
+    assertEquals(4, coverage.unknownRiskTrades)
+    assertEquals(0.0, coverage.riskDataCoveragePercent, 1e-6)
+    assertNull(coverage.riskCompliancePercent)
+    assertNull(coverage.stopLossCompliancePercent)
+
+    val summary = scoringEngine.computeDisciplineScore(emptyList(), emptyList(), unknownTrades, 1.0)
+    assertTrue(summary.hasSufficientData)
+    assertNull(summary.riskCompliancePercent)
+    assertNull(summary.riskDisciplineSubscore)
+    // Only ruleAdherenceSubscore (100%) is valid, so overall score is 100 via weight normalization while risk subscore stays null
+    assertEquals(100, summary.ruleAdherenceSubscore)
+    assertEquals(100, summary.score)
+  }
+
+  // Scoring Test 3: Three explicit StopLossStatus states (STOP_LOSS_DEFINED vs NO_STOP_LOSS vs UNKNOWN)
+  @Test
+  fun scoringEngine_threeStopLossStates_distinguishesDefinedNoStopLossAndUnknown() {
+    val baseTime = 1_700_000_000_000L
+    val trades =
+      listOf(
+        // Legacy trade with non-null stopLoss > 0 and UNKNOWN enum resolves to STOP_LOSS_DEFINED
+        makeTrade("sl1", net = 10.0, risk = 1.0, balAfter = null, time = baseTime + 1)
+          .copy(stopLoss = 95.0, stopLossStatus = StopLossStatus.UNKNOWN.name),
+        // Explicitly marked STOP_LOSS_DEFINED
+        makeTrade("sl2", net = 10.0, risk = 1.0, balAfter = null, time = baseTime + 2)
+          .copy(stopLoss = 96.0, stopLossStatus = StopLossStatus.STOP_LOSS_DEFINED.name),
+        // Explicitly entered without stop-loss -> counts against stop-loss compliance
+        makeTrade("nosl", net = -25.0, risk = 1.0, balAfter = null, time = baseTime + 3)
+          .copy(stopLoss = null, stopLossStatus = StopLossStatus.NO_STOP_LOSS.name),
+        // Historical/unknown stop-loss -> excluded from stop-loss compliance denominator
+        makeTrade("unk", net = 5.0, risk = 1.0, balAfter = null, time = baseTime + 4)
+          .copy(stopLoss = null, stopLossStatus = StopLossStatus.UNKNOWN.name),
+      )
+
+    val coverage = scoringEngine.computeRiskAndStopLossCoverage(trades, 1.0)
+    assertEquals(2, coverage.definedStopLossTrades)
+    assertEquals(1, coverage.noStopLossTrades)
+    assertEquals(1, coverage.unknownStopLossTrades)
+    assertEquals(3, coverage.evaluatedStopLossTrades)
+    assertEquals(75.0, coverage.stopLossDataCoveragePercent, 1e-6)
+    assertEquals(200.0 / 3.0, coverage.stopLossCompliancePercent ?: 0.0, 1e-6)
+  }
+
+  // Scoring Test 4: computeDimensionProfiles preserves 55/45 weighting, counts real evidence, and avoids fabrication
+  @Test
+  fun scoringEngine_dimensionProfiles_usesOnlyRealEvidenceAndPreserves55To45Weighting() {
+    val baseTime = 1_700_000_000_000L
+    val riskConceptId = BehavioralDimension.RISK_DISCIPLINE.conceptIds.first()
+    // Answer value 1 -> riskPct 25% -> selfReportScore = 75
+    val answers =
+      listOf(
+        AssessmentAnswerEntity("a1", "ass1", "TP-Q1", riskConceptId, "به‌ندرت", 1, baseTime),
+      )
+    val trades =
+      listOf(
+        // Evaluatable for risk & SL: compliant risk (1.0 <= 1.0) & no SL -> SL 0%, Risk 100% => observed 50%
+        makeTrade("t1", net = -10.0, risk = 1.0, balAfter = null, time = baseTime + 100)
+          .copy(stopLoss = null, stopLossStatus = StopLossStatus.NO_STOP_LOSS.name, emotionalState = ""),
+        // Missing both risk & SL, missing emotion -> UNKNOWN for RISK_DISCIPLINE & EMOTIONAL_CONTROL
+        makeTrade("t2", net = 20.0, risk = 1.0, balAfter = null, time = baseTime + 200)
+          .copy(riskPercentage = null, stopLoss = null, stopLossStatus = StopLossStatus.UNKNOWN.name, emotionalState = ""),
+        // Draft trade must be completely excluded
+        makeTrade("draft", net = 50.0, risk = 5.0, balAfter = null, time = baseTime + 300)
+          .copy(isDraft = true, emotionalState = "عصبانی / انتقامی"),
+      )
+
+    val profiles = scoringEngine.computeDimensionProfiles(answers, trades, defaultRiskLimitPct = 1.0)
+    val riskDim = profiles.first { it.dimension == BehavioralDimension.RISK_DISCIPLINE }
+    assertEquals(75, riskDim.selfReportScore)
+    assertEquals(50, riskDim.observedTradeScore) // (0 + 100) / 2
+    assertEquals(64, riskDim.score) // round(75 * 0.55 + 50 * 0.45) = round(41.25 + 22.5) = 64
+    assertEquals(1, riskDim.selfReportEvidenceCount)
+    assertEquals(1, riskDim.observedEvidenceCount) // only t1 had valid risk/SL; t2 & draft excluded
+    assertEquals(2, riskDim.evidenceCount)
+
+    // EMOTIONAL_CONTROL: both finalized trades have blank emotionalState and no answers -> null score, 0 evidence!
+    val emotionDim = profiles.first { it.dimension == BehavioralDimension.EMOTIONAL_CONTROL }
+    assertNull(emotionDim.selfReportScore)
+    assertNull(emotionDim.observedTradeScore)
+    assertNull(emotionDim.score)
+    assertEquals(0, emotionDim.evidenceCount)
+
+    // LOSS_RESPONSE: 1 loss trade (t1) followed by t2 (which adhered to rules and had missing risk) -> 100%, evidence = 1
+    val lossDim = profiles.first { it.dimension == BehavioralDimension.LOSS_RESPONSE }
+    assertEquals(100, lossDim.observedTradeScore)
+    assertEquals(1, lossDim.observedEvidenceCount)
+  }
+
+  // Scoring Test 5: Empty COMPLETED assessment & weight normalization across partial subscores
+  @Test
+  fun scoringEngine_emptyCompletedAssessmentAndPartialSubscores_normalizesWeightsFairly() {
+    // COMPLETED assessment with 0 answers and 0 trades must NOT produce 100 or hasSufficientData = true
+    val emptyCompletedAssessment =
+      BehavioralAssessmentEntity("ass_empty", "SHORT", null, "[]", 1000L, 2000L, "COMPLETED", null, null, "1.0")
+    val insufficient = scoringEngine.computeDisciplineScore(listOf(emptyCompletedAssessment), emptyList(), emptyList(), 1.0)
+    assertFalse(insufficient.hasSufficientData)
+    assertNull(insufficient.assessmentSubscore)
+    assertNull(insufficient.score)
+
+    // 1 answered assessment (value 0 -> 100%? No, value 1 -> risk 25% -> 75% vs value 0.8: use 1 answer val 0 -> 100)
+    // Better: 1 answer value 1 -> 75, and 3 trades with ruleAdherence = false/true/false -> 33%, all risk/SL UNKNOWN -> null
+    val answers = listOf(AssessmentAnswerEntity("ans1", "ass_empty", "q1", "TP-C001", "به‌ندرت", 1, 1500L))
+    val trades =
+      listOf(
+        makeTrade("t1", net = 10.0, risk = 1.0, balAfter = null, time = 100L, adhered = true)
+          .copy(riskPercentage = null, stopLoss = null, stopLossStatus = StopLossStatus.UNKNOWN.name),
+        makeTrade("t2", net = -10.0, risk = 1.0, balAfter = null, time = 200L, adhered = false)
+          .copy(riskPercentage = null, stopLoss = null, stopLossStatus = StopLossStatus.UNKNOWN.name),
+        makeTrade("t3", net = -10.0, risk = 1.0, balAfter = null, time = 300L, adhered = false)
+          .copy(riskPercentage = null, stopLoss = null, stopLossStatus = StopLossStatus.UNKNOWN.name),
+        makeTrade("draft_ignored", net = 100.0, risk = 1.0, balAfter = null, time = 400L, adhered = true)
+          .copy(isDraft = true),
+      )
+
+    val partial = scoringEngine.computeDisciplineScore(listOf(emptyCompletedAssessment), answers, trades, 1.0)
+    assertTrue(partial.hasSufficientData)
+    assertEquals(75, partial.assessmentSubscore)
+    assertEquals(33, partial.ruleAdherenceSubscore)
+    assertNull(partial.riskDisciplineSubscore)
+    assertEquals(3, partial.contributingTrades) // draft excluded
+    // Normalized weights: (75 * 0.40 + 33 * 0.35) / (0.40 + 0.35) = (30 + 11.55) / 0.75 = 55.4 -> 55
+    assertEquals(55, partial.score)
   }
 
   private fun makeTrade(

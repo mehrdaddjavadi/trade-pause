@@ -45,7 +45,7 @@ import com.example.data.entities.TradingRuleEntity
     ActivityRecordEntity::class,
     DailyEquitySnapshotEntity::class,
   ],
-  version = 2,
+  version = 3,
   exportSchema = false,
 )
 abstract class TradePauseDatabase : RoomDatabase() {
@@ -79,6 +79,18 @@ abstract class TradePauseDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_2_3 =
+      object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE `trades` ADD COLUMN `stopLossStatus` TEXT NOT NULL DEFAULT 'UNKNOWN'"
+          )
+          db.execSQL(
+            "UPDATE `trades` SET `stopLossStatus` = 'STOP_LOSS_DEFINED' WHERE `stopLoss` IS NOT NULL AND `stopLoss` > 0"
+          )
+        }
+      }
+
     fun getInstance(context: Context): TradePauseDatabase {
       return instance
         ?: synchronized(this) {
@@ -88,7 +100,7 @@ abstract class TradePauseDatabase : RoomDatabase() {
                 TradePauseDatabase::class.java,
                 "tradepause.db",
               )
-              .addMigrations(MIGRATION_1_2)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
               .build()
               .also { instance = it }
         }

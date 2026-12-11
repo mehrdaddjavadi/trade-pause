@@ -238,6 +238,28 @@ fun DashboardScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = TradePauseTheme.colors.secondaryText,
               )
+              val assessmentLabel =
+                scoreSummary.assessmentSubscore?.let { "${PersianUtils.formatInt(it, numeralStyle)}٪" } ?: "—"
+              val ruleLabel =
+                scoreSummary.ruleAdherenceSubscore?.let { "${PersianUtils.formatInt(it, numeralStyle)}٪" } ?: "—"
+              val riskLabel =
+                scoreSummary.riskDisciplineSubscore?.let { "${PersianUtils.formatInt(it, numeralStyle)}٪" } ?: "—"
+              Text(
+                text = "خودارزیابی: $assessmentLabel • قوانین: $ruleLabel • ریسک: $riskLabel",
+                style = MaterialTheme.typography.labelSmall,
+                color = TradePauseTheme.colors.secondaryText,
+                modifier = Modifier.testTag("dashboard_score_subscores"),
+              )
+              if (scoreSummary.dataCoverageMessage.isNotBlank()) {
+                Text(
+                  text = scoreSummary.dataCoverageMessage,
+                  style = MaterialTheme.typography.labelSmall,
+                  color =
+                    if (scoreSummary.unknownRiskTrades > 0) TradePauseTheme.colors.warning
+                    else TradePauseTheme.colors.secondaryText,
+                  modifier = Modifier.testTag("dashboard_data_coverage_text"),
+                )
+              }
               TextButton(
                 onClick = { showScoreInfoDialog = true },
                 contentPadding = PaddingValues(0.dp),
@@ -472,6 +494,35 @@ fun DashboardScreen(
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(scoreSummary.explanationText, style = MaterialTheme.typography.bodyMedium)
+          Text(
+            "جزئیات اجزای امتیاز:",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          Text(
+            "• خودارزیابی رفتاری (۴۰٪): ${scoreSummary.assessmentSubscore?.let { "${PersianUtils.formatInt(it, numeralStyle)}٪" } ?: "بدون داده"}",
+            style = MaterialTheme.typography.bodySmall,
+          )
+          Text(
+            "• پایبندی به قوانین شخصی (۳۵٪): ${scoreSummary.ruleAdherenceSubscore?.let { "${PersianUtils.formatInt(it, numeralStyle)}٪" } ?: "بدون داده"}",
+            style = MaterialTheme.typography.bodySmall,
+          )
+          Text(
+            "• انضباط حد ضرر و ریسک (۲۵٪): ${scoreSummary.riskDisciplineSubscore?.let { "${PersianUtils.formatInt(it, numeralStyle)}٪" } ?: "بدون شواهد معتبر"}",
+            style = MaterialTheme.typography.bodySmall,
+          )
+          if (scoreSummary.totalRecordedTrades > 0) {
+            Text(
+              "پوشش داده ژورنال: ${PersianUtils.formatInt(scoreSummary.evaluatedRiskTrades, numeralStyle)} از ${PersianUtils.formatInt(scoreSummary.totalRecordedTrades, numeralStyle)} معامله با ریسک معتبر (${PersianUtils.formatPercent(scoreSummary.riskDataCoveragePercent, 0, numeralStyle)}) • نامشخص: ${PersianUtils.formatInt(scoreSummary.unknownRiskTrades, numeralStyle)}",
+              style = MaterialTheme.typography.bodySmall,
+              color = TradePauseTheme.colors.secondaryText,
+            )
+            Text(
+              "نرخ رعایت سقف ریسک (در داده‌های معتبر): ${scoreSummary.riskCompliancePercent?.let { PersianUtils.formatPercent(it, 0, numeralStyle) } ?: "نامشخص (شواهد کافی نیست)"}",
+              style = MaterialTheme.typography.bodySmall,
+              color = TradePauseTheme.colors.secondaryText,
+            )
+          }
           if (scoreSummary.improvingFactors.isNotEmpty()) {
             Text("عوامل بهبوددهنده:", style = MaterialTheme.typography.titleSmall, color = TradePauseTheme.colors.success)
             scoreSummary.improvingFactors.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }

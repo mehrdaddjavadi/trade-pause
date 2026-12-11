@@ -83,12 +83,20 @@ fun MindsetScreen(
   var topicMenuExpanded by remember { mutableStateOf(false) }
 
   val allConcepts = remember { container.contentRepository.getConcepts() }
+  val defaultRiskPct = prefs?.defaultRiskPercent ?: 1.0
   val dimensions =
-    remember(allAnswers, trades, prefs) {
+    remember(allAnswers, trades, defaultRiskPct) {
       container.scoringEngine.computeDimensionProfiles(
         answers = allAnswers,
         trades = trades,
-        defaultRiskLimitPct = prefs?.defaultRiskPercent ?: 1.0,
+        defaultRiskLimitPct = defaultRiskPct,
+      )
+    }
+  val riskCoverage =
+    remember(trades, defaultRiskPct) {
+      container.scoringEngine.computeRiskAndStopLossCoverage(
+        finalizedTrades = trades.filter { !it.isDraft },
+        defaultRiskLimitPct = defaultRiskPct,
       )
     }
 
@@ -314,6 +322,43 @@ fun MindsetScreen(
           }
         }
       } else if (selectedSubTab == 1) {
+        // Data coverage summary card for Risk & Stop-Loss
+        item {
+          TradePauseCard(
+            borderColor =
+              if (riskCoverage.unknownRiskTrades > 0 || riskCoverage.unknownStopLossTrades > 0)
+                TradePauseTheme.colors.warning
+              else TradePauseTheme.colors.divider,
+            modifier = Modifier.testTag("mindset_data_coverage_card"),
+          ) {
+            Text("پوشش داده ریسک و حد ضرر در ژورنال", style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = riskCoverage.dataCoverageMessage,
+              style = MaterialTheme.typography.bodySmall,
+              color = TradePauseTheme.colors.secondaryText,
+            )
+            if (riskCoverage.totalRecordedTrades > 0) {
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text =
+                  "ریسک: ${PersianUtils.formatInt(riskCoverage.evaluatedRiskTrades, numeralStyle)} ارزیابی‌شده (${PersianUtils.formatInt(riskCoverage.compliantRiskTrades, numeralStyle)} منطبق، ${PersianUtils.formatInt(riskCoverage.violatedRiskTrades, numeralStyle)} عبور از سقف) • ${PersianUtils.formatInt(riskCoverage.unknownRiskTrades, numeralStyle)} نامشخص • رعایت سقف: ${
+                    riskCoverage.riskCompliancePercent?.let { PersianUtils.formatPercent(it, 0, numeralStyle) } ?: "نامشخص"
+                  }",
+                style = MaterialTheme.typography.labelSmall,
+              )
+              Spacer(modifier = Modifier.height(2.dp))
+              Text(
+                text =
+                  "حد ضرر: ${PersianUtils.formatInt(riskCoverage.definedStopLossTrades, numeralStyle)} با حد ضرر • ${PersianUtils.formatInt(riskCoverage.noStopLossTrades, numeralStyle)} بدون حد ضرر • ${PersianUtils.formatInt(riskCoverage.unknownStopLossTrades, numeralStyle)} نامشخص • پوشش: ${
+                    PersianUtils.formatPercent(riskCoverage.stopLossDataCoveragePercent, 0, numeralStyle)
+                  }",
+                style = MaterialTheme.typography.labelSmall,
+                color = TradePauseTheme.colors.secondaryText,
+              )
+            }
+          }
+        }
         // 8.4 Multidimensional Behavioral Profile (8 dimensions)
         items(dimensions, key = { it.dimension.id }) { dim ->
           TradePauseCard {
@@ -346,7 +391,25 @@ fun MindsetScreen(
                 trackColor = TradePauseTheme.colors.divider,
               )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text(
+                "خودارزیابی (۵۵٪): ${dim.selfReportScore?.let { "${PersianUtils.formatInt(it, numeralStyle)}٪" } ?: "—"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              Text(
+                "ژورنال (۴۵٪): ${dim.observedTradeScore?.let { "${PersianUtils.formatInt(it, numeralStyle)}٪" } ?: "—"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = TradePauseTheme.colors.info,
+              )
+              Text(
+                "شواهد معتبر: ${PersianUtils.formatInt(dim.evidenceCount, numeralStyle)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = TradePauseTheme.colors.secondaryText,
+              )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
             Text(dim.calculationExplanation, style = MaterialTheme.typography.labelSmall, color = TradePauseTheme.colors.secondaryText)
             Spacer(modifier = Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

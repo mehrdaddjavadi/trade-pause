@@ -6,8 +6,32 @@ import com.example.core.content.ScoringBand
 import com.example.data.entities.AssessmentAnswerEntity
 import com.example.data.entities.BehavioralAssessmentEntity
 import com.example.data.entities.BehavioralIndicatorEntity
+import com.example.data.entities.StopLossStatus
 import com.example.data.entities.TradeEntity
 import kotlin.math.roundToInt
+
+enum class RiskDataState(val labelFa: String) {
+  COMPLIANT("منطبق با سقف ریسک"),
+  VIOLATION("عبور از سقف ریسک"),
+  UNKNOWN("نامشخص / ثبت‌نشده"),
+}
+
+data class RiskAndStopLossCoverage(
+  val totalRecordedTrades: Int,
+  val evaluatedRiskTrades: Int,
+  val unknownRiskTrades: Int,
+  val compliantRiskTrades: Int,
+  val violatedRiskTrades: Int,
+  val riskDataCoveragePercent: Double,
+  val riskCompliancePercent: Double?,
+  val evaluatedStopLossTrades: Int,
+  val unknownStopLossTrades: Int,
+  val definedStopLossTrades: Int,
+  val noStopLossTrades: Int,
+  val stopLossDataCoveragePercent: Double,
+  val stopLossCompliancePercent: Double?,
+  val dataCoverageMessage: String,
+)
 
 data class DimensionScoreResult(
   val dimension: BehavioralDimension,
@@ -15,6 +39,8 @@ data class DimensionScoreResult(
   val selfReportScore: Int?,
   val observedTradeScore: Int?,
   val evidenceCount: Int,
+  val selfReportEvidenceCount: Int = 0,
+  val observedEvidenceCount: Int = 0,
   val calculationExplanation: String,
   val recommendedConceptIds: List<String>,
 )
@@ -29,12 +55,127 @@ data class DisciplineScoreSummary(
   val assessmentSubscore: Int?,
   val ruleAdherenceSubscore: Int?,
   val riskDisciplineSubscore: Int?,
+  val totalRecordedTrades: Int = 0,
+  val evaluatedRiskTrades: Int = 0,
+  val unknownRiskTrades: Int = 0,
+  val compliantRiskTrades: Int = 0,
+  val violatedRiskTrades: Int = 0,
+  val riskDataCoveragePercent: Double = 0.0,
+  val riskCompliancePercent: Double? = null,
+  val evaluatedStopLossTrades: Int = 0,
+  val unknownStopLossTrades: Int = 0,
+  val definedStopLossTrades: Int = 0,
+  val noStopLossTrades: Int = 0,
+  val stopLossDataCoveragePercent: Double = 0.0,
+  val stopLossCompliancePercent: Double? = null,
+  val dataCoverageMessage: String = "",
   val improvingFactors: List<String>,
   val reducingFactors: List<String>,
   val explanationText: String,
 )
 
-class ScoringEngine(private val contentRepository: ContentRepository) {
+class ScoringEngine(private val contentRepository: ContentRepository? = null) {
+
+  fun evaluateTradeRiskState(
+    trade: TradeEntity,
+    defaultRiskLimitPct: Double,
+  ): RiskDataState {
+    if (!defaultRiskLimitPct.isFinite() || defaultRiskLimitPct <= 0.0) {
+      return RiskDataState.UNKNOWN
+    }
+    val risk = trade.riskPercentage
+    if (risk == null || !risk.isFinite() || risk <= 0.0 || risk > 100.0) {
+      return RiskDataState.UNKNOWN
+    }
+    return if (risk <= defaultRiskLimitPct + 1e-9) {
+      RiskDataState.COMPLIANT
+    } else {
+      RiskDataState.VIOLATION
+    }
+  }
+
+  fun resolveStopLossStatus(trade: TradeEntity): StopLossStatus {
+    val sl = trade.stopLoss
+    if (sl != null) {
+      return if (sl.isFinite() && sl > 0.0) {
+        StopLossStatus.STOP_LOSS_DEFINED
+      } else {
+        StopLossStatus.UNKNOWN
+      }
+    }
+    return runCatching { StopLossStatus.valueOf(trade.stopLossStatus) }
+      .getOrDefault(StopLossStatus.UNKNOWN)
+  }
+
+  fun computeRiskAndStopLossCoverage(
+    finalizedTrades: List<TradeEntity>,
+    defaultRiskLimitPct: Double,
+  ): RiskAndStopLossCoverage {
+    val total = finalizedTrades.size
+    var compliantRisk = 0
+    var violatedRisk = 0
+    var unknownRisk = 0
+
+    var definedStopLoss = 0
+    var noStopLoss = 0
+    var unknownStopLoss = 0
+
+    for (trade in finalizedTrades) {
+      when (evaluateTradeRiskState(trade, defaultRiskLimitPct)) {
+        RiskDataState.COMPLIANT -> compliantRisk++
+        RiskDataState.VIOLATION -> violatedRisk++
+        RiskDataState.UNKNOWN -> unknownRisk++
+      }
+      when (resolveStopLossStatus(trade)) {
+        StopLossStatus.STOP_LOSS_DEFINED -> definedStopLoss++
+        StopLossStatus.NO_STOP_LOSS -> noStopLoss++
+        StopLossStatus.UNKNOWN -> unknownStopLoss++
+      }
+    }
+
+    val evaluatedRisk = compliantRisk + violatedRisk
+    val riskCoverage =
+      if (total > 0) (evaluatedRisk.toDouble() / total.toDouble()) * 100.0 else 0.0
+    val riskCompliance =
+      if (evaluatedRisk > 0) (compliantRisk.toDouble() / evaluatedRisk.toDouble()) * 100.0 else null
+
+    val evaluatedSl = definedStopLoss + noStopLoss
+    val slCoverage =
+      if (total > 0) (evaluatedSl.toDouble() / total.toDouble()) * 100.0 else 0.0
+    val slCompliance =
+      if (evaluatedSl > 0) (definedStopLoss.toDouble() / evaluatedSl.toDouble()) * 100.0 else null
+
+    val coverageMessage =
+      if (total == 0) {
+        "هنوز معامله نهایی‌شده‌ای برای ارزیابی پوشش داده ریسک ثبت نشده است."
+      } else {
+        buildString {
+          append(
+            "اطلاعات ریسک برای $evaluatedRisk از $total معامله ثبت‌شده موجود است. پوشش داده: ${riskCoverage.roundToInt()}٪."
+          )
+          if (unknownRisk > 0) {
+            append(" ($unknownRisk معامله با ریسک نامشخص در محاسبه رعایت ریسک لحاظ نشدند.)")
+          }
+        }
+      }
+
+    return RiskAndStopLossCoverage(
+      totalRecordedTrades = total,
+      evaluatedRiskTrades = evaluatedRisk,
+      unknownRiskTrades = unknownRisk,
+      compliantRiskTrades = compliantRisk,
+      violatedRiskTrades = violatedRisk,
+      riskDataCoveragePercent = riskCoverage,
+      riskCompliancePercent = riskCompliance,
+      evaluatedStopLossTrades = evaluatedSl,
+      unknownStopLossTrades = unknownStopLoss,
+      definedStopLossTrades = definedStopLoss,
+      noStopLossTrades = noStopLoss,
+      stopLossDataCoveragePercent = slCoverage,
+      stopLossCompliancePercent = slCompliance,
+      dataCoverageMessage = coverageMessage,
+    )
+  }
 
   fun calculateNormalizedRiskPercent(answerValues: List<Int>): Double {
     if (answerValues.isEmpty()) return 0.0
@@ -43,7 +184,7 @@ class ScoringEngine(private val contentRepository: ContentRepository) {
   }
 
   fun findBandForScore(riskPercent: Double): ScoringBand {
-    val bands = contentRepository.getScoringRules().assessmentDesign.scoring.suggestedBands
+    val bands = contentRepository?.getScoringRules()?.assessmentDesign?.scoring?.suggestedBands.orEmpty()
     val rounded = riskPercent.roundToInt().coerceIn(0, 100)
     return bands.firstOrNull { rounded in it.min..it.max }
       ?: ScoringBand(
@@ -78,6 +219,12 @@ class ScoringEngine(private val contentRepository: ContentRepository) {
       .sortedByDescending { it.score }
   }
 
+  private data class ObservedDimensionOutcome(
+    val score: Int?,
+    val evidenceCount: Int,
+    val detailNote: String = "",
+  )
+
   fun computeDimensionProfiles(
     answers: List<AssessmentAnswerEntity>,
     trades: List<TradeEntity>,
@@ -94,7 +241,8 @@ class ScoringEngine(private val contentRepository: ContentRepository) {
           null
         }
 
-      val observedScore = computeObservedDimensionScore(dim, finalizedTrades, defaultRiskLimitPct)
+      val observed = computeObservedDimensionOutcome(dim, finalizedTrades, defaultRiskLimitPct)
+      val observedScore = observed.score
       val combinedScore =
         when {
           selfScore != null && observedScore != null ->
@@ -104,12 +252,27 @@ class ScoringEngine(private val contentRepository: ContentRepository) {
           else -> null
         }
 
-      val evidenceCount = relevantAnswers.size + if (observedScore != null) finalizedTrades.size else 0
+      val evidenceCount = relevantAnswers.size + observed.evidenceCount
       val explanation = buildString {
-        append("فرمول خودارزیابی: ۱۰۰ منهای درصد فراوانی رفتار پرریسک در مفاهیم مرتبط.")
-        if (selfScore != null) append(" خودارزیابی (${relevantAnswers.size} پاسخ): $selfScore٪.")
-        if (observedScore != null) append(" مشاهده در ژورنال (${finalizedTrades.size} معامله): $observedScore٪.")
-        if (combinedScore == null) append(" هنوز داده‌ای برای این بُعد ثبت نشده است.")
+        append("خودارزیابی (وزن ۵۵٪): ")
+        if (selfScore != null) {
+          append("$selfScore٪ از ${relevantAnswers.size} پاسخ مرتبط.")
+        } else {
+          append("داده‌ای ثبت نشده.")
+        }
+        append(" رفتار مشاهده‌شده در ژورنال (وزن ۴۵٪): ")
+        if (observedScore != null) {
+          append("$observedScore٪ از ${observed.evidenceCount} شاهد معتبر.")
+          if (observed.detailNote.isNotBlank()) append(" (${observed.detailNote})")
+        } else {
+          append("شواهد معتبر کافی در ژورنال موجود نیست.")
+          if (observed.detailNote.isNotBlank()) append(" (${observed.detailNote})")
+        }
+        if (selfScore != null && observedScore != null) {
+          append(" امتیاز ترکیبی: $combinedScore٪.")
+        } else if (combinedScore == null) {
+          append(" امتیاز این بُعد به‌دلیل فقدان شواهد نامشخص است.")
+        }
       }
 
       DimensionScoreResult(
@@ -118,63 +281,92 @@ class ScoringEngine(private val contentRepository: ContentRepository) {
         selfReportScore = selfScore,
         observedTradeScore = observedScore,
         evidenceCount = evidenceCount,
+        selfReportEvidenceCount = relevantAnswers.size,
+        observedEvidenceCount = observed.evidenceCount,
         calculationExplanation = explanation,
         recommendedConceptIds = dim.conceptIds.take(3),
       )
     }
   }
 
-  private fun computeObservedDimensionScore(
+  private fun computeObservedDimensionOutcome(
     dim: BehavioralDimension,
     finalizedTrades: List<TradeEntity>,
     defaultRiskLimitPct: Double,
-  ): Int? {
-    if (finalizedTrades.isEmpty()) return null
+  ): ObservedDimensionOutcome {
+    if (finalizedTrades.isEmpty()) return ObservedDimensionOutcome(null, 0)
     return when (dim) {
       BehavioralDimension.RISK_DISCIPLINE -> {
-        val withStop = finalizedTrades.count { it.stopLoss != null && it.stopLoss > 0 }
-        val withinRisk =
-          finalizedTrades.count {
-            it.riskPercentage == null || it.riskPercentage <= defaultRiskLimitPct * 1.1
+        val coverage = computeRiskAndStopLossCoverage(finalizedTrades, defaultRiskLimitPct)
+        val slComp = coverage.stopLossCompliancePercent
+        val riskComp = coverage.riskCompliancePercent
+        val score =
+          when {
+            slComp != null && riskComp != null ->
+              ((slComp * 0.5) + (riskComp * 0.5)).roundToInt().coerceIn(0, 100)
+            slComp != null -> slComp.roundToInt().coerceIn(0, 100)
+            riskComp != null -> riskComp.roundToInt().coerceIn(0, 100)
+            else -> null
           }
-        (((withStop.toDouble() / finalizedTrades.size) * 50.0) +
-            ((withinRisk.toDouble() / finalizedTrades.size) * 50.0))
-          .roundToInt()
-          .coerceIn(0, 100)
+        val evaluatableTradeCount =
+          finalizedTrades.count {
+            evaluateTradeRiskState(it, defaultRiskLimitPct) != RiskDataState.UNKNOWN ||
+              resolveStopLossStatus(it) != StopLossStatus.UNKNOWN
+          }
+        val note =
+          "ریسک معتبر: ${coverage.evaluatedRiskTrades}/${coverage.totalRecordedTrades} | حد ضرر مشخص/تأییدشده: ${coverage.evaluatedStopLossTrades}/${coverage.totalRecordedTrades}"
+        ObservedDimensionOutcome(score, evaluatableTradeCount, note)
       }
       BehavioralDimension.STRATEGY_ADHERENCE -> {
         val adhered = finalizedTrades.count { it.ruleAdherence }
-        ((adhered.toDouble() / finalizedTrades.size) * 100.0).roundToInt().coerceIn(0, 100)
+        val score = ((adhered.toDouble() / finalizedTrades.size) * 100.0).roundToInt().coerceIn(0, 100)
+        ObservedDimensionOutcome(score, finalizedTrades.size)
       }
       BehavioralDimension.EMOTIONAL_CONTROL -> {
-        val calmStates = setOf("آرام و متمرکز", "خنثی", "منضبط")
-        val calmCount = finalizedTrades.count { it.emotionalState in calmStates }
-        ((calmCount.toDouble() / finalizedTrades.size) * 100.0).roundToInt().coerceIn(0, 100)
+        val withEmotion = finalizedTrades.filter { it.emotionalState.isNotBlank() }
+        if (withEmotion.isEmpty()) {
+          ObservedDimensionOutcome(null, 0)
+        } else {
+          val calmStates = setOf("آرام و متمرکز", "خنثی", "منضبط")
+          val calmCount = withEmotion.count { it.emotionalState in calmStates }
+          val score = ((calmCount.toDouble() / withEmotion.size) * 100.0).roundToInt().coerceIn(0, 100)
+          ObservedDimensionOutcome(score, withEmotion.size)
+        }
       }
       BehavioralDimension.LOSS_RESPONSE -> {
-        val sorted = finalizedTrades.sortedBy { it.entryDate }
+        val sorted = finalizedTrades.sortedBy { it.exitDate ?: it.entryDate }
         var lossCount = 0
         var disciplinedAfterLoss = 0
         for (i in 0 until sorted.size - 1) {
           val net = sorted[i].netResult ?: continue
-          if (net < 0) {
+          if (net < 0.0) {
             lossCount++
             val next = sorted[i + 1]
-            val prevRisk = sorted[i].riskPercentage ?: defaultRiskLimitPct
-            val nextRisk = next.riskPercentage ?: prevRisk
-            if (next.ruleAdherence && nextRisk <= prevRisk * 1.25) {
+            val prevRisk = sorted[i].riskPercentage?.takeIf { it.isFinite() && it > 0.0 && it <= 100.0 }
+            val nextRisk = next.riskPercentage?.takeIf { it.isFinite() && it > 0.0 && it <= 100.0 }
+            val riskControlled =
+              if (prevRisk != null && nextRisk != null) {
+                nextRisk <= prevRisk * 1.25
+              } else {
+                true
+              }
+            if (next.ruleAdherence && riskControlled) {
               disciplinedAfterLoss++
             }
           }
         }
-        if (lossCount == 0) null
-        else ((disciplinedAfterLoss.toDouble() / lossCount) * 100.0).roundToInt().coerceIn(0, 100)
+        if (lossCount == 0) ObservedDimensionOutcome(null, 0)
+        else {
+          val score = ((disciplinedAfterLoss.toDouble() / lossCount) * 100.0).roundToInt().coerceIn(0, 100)
+          ObservedDimensionOutcome(score, lossCount)
+        }
       }
       BehavioralDimension.DECISION_CONSISTENCY -> {
         val documented = finalizedTrades.count { it.entryRationale.isNotBlank() }
-        ((documented.toDouble() / finalizedTrades.size) * 100.0).roundToInt().coerceIn(0, 100)
+        val score = ((documented.toDouble() / finalizedTrades.size) * 100.0).roundToInt().coerceIn(0, 100)
+        ObservedDimensionOutcome(score, finalizedTrades.size)
       }
-      else -> null
+      else -> ObservedDimensionOutcome(null, 0)
     }
   }
 
@@ -186,30 +378,18 @@ class ScoringEngine(private val contentRepository: ContentRepository) {
   ): DisciplineScoreSummary {
     val completedAssessments = assessments.filter { it.status == "COMPLETED" }
     val finalizedTrades = trades.filter { !it.isDraft }
+    val coverage = computeRiskAndStopLossCoverage(finalizedTrades, defaultRiskLimitPct)
 
-    val hasSufficient = completedAssessments.isNotEmpty() || finalizedTrades.size >= 3
-    if (!hasSufficient) {
-      return DisciplineScoreSummary(
-        score = null,
-        hasSufficientData = false,
-        statusMessage = "برای ارزیابی دقیق‌تر، اطلاعات بیشتری ثبت کنید.",
-        periodLabel = "دوره فعلی (در انتظار ثبت حداقل ۱ آزمون یا ۳ معامله)",
-        contributingAssessments = completedAssessments.size,
-        contributingTrades = finalizedTrades.size,
-        assessmentSubscore = null,
-        ruleAdherenceSubscore = null,
-        riskDisciplineSubscore = null,
-        improvingFactors = listOf("تکمیل اولین آزمون رفتاری در بخش ذهنیت", "ثبت حداقل ۳ معامله در ژورنال"),
-        reducingFactors = emptyList(),
-        explanationText =
-          "تریدپاز هرگز امتیاز تصادفی یا ساختگی تولید نمی‌کند. پس از تکمیل حداقل یک ارزیابی رفتاری یا ثبت ۳ معامله نهایی‌شده، امتیاز شفاف انضباط محاسبه می‌شود.",
-      )
-    }
+    val recentAnswers =
+      if (completedAssessments.isNotEmpty()) {
+        val completedIds = completedAssessments.map { it.id }.toSet()
+        answers.filter { it.assessmentId in completedIds }
+      } else {
+        emptyList()
+      }
 
     val assessmentSubscore =
-      if (completedAssessments.isNotEmpty()) {
-        val recentAnswers =
-          answers.filter { ans -> completedAssessments.any { it.id == ans.assessmentId } }
+      if (completedAssessments.isNotEmpty() && recentAnswers.isNotEmpty()) {
         val riskPct = calculateNormalizedRiskPercent(recentAnswers.map { it.answerValue })
         (100.0 - riskPct).roundToInt().coerceIn(0, 100)
       } else {
@@ -225,18 +405,16 @@ class ScoringEngine(private val contentRepository: ContentRepository) {
       }
 
     val riskDisciplineSubscore =
-      if (finalizedTrades.isNotEmpty()) {
-        val stopCount = finalizedTrades.count { it.stopLoss != null && it.stopLoss > 0.0 }
-        val riskWithinLimit =
-          finalizedTrades.count {
-            it.riskPercentage == null || it.riskPercentage <= defaultRiskLimitPct
-          }
-        (((stopCount.toDouble() / finalizedTrades.size) * 50.0) +
-            ((riskWithinLimit.toDouble() / finalizedTrades.size) * 50.0))
-          .roundToInt()
-          .coerceIn(0, 100)
-      } else {
-        null
+      when {
+        coverage.stopLossCompliancePercent != null && coverage.riskCompliancePercent != null ->
+          ((coverage.stopLossCompliancePercent * 0.5) + (coverage.riskCompliancePercent * 0.5))
+            .roundToInt()
+            .coerceIn(0, 100)
+        coverage.stopLossCompliancePercent != null ->
+          coverage.stopLossCompliancePercent.roundToInt().coerceIn(0, 100)
+        coverage.riskCompliancePercent != null ->
+          coverage.riskCompliancePercent.roundToInt().coerceIn(0, 100)
+        else -> null
       }
 
     val weightedComponents = mutableListOf<Pair<Double, Double>>()
@@ -244,7 +422,42 @@ class ScoringEngine(private val contentRepository: ContentRepository) {
     ruleAdherenceSubscore?.let { weightedComponents.add(it.toDouble() to 0.35) }
     riskDisciplineSubscore?.let { weightedComponents.add(it.toDouble() to 0.25) }
 
-    val totalWeight = weightedComponents.sumOf { it.second }.coerceAtLeast(1e-6)
+    val hasMeaningfulEvidence =
+      (assessmentSubscore != null || finalizedTrades.size >= 3) && weightedComponents.isNotEmpty()
+
+    if (!hasMeaningfulEvidence) {
+      return DisciplineScoreSummary(
+        score = null,
+        hasSufficientData = false,
+        statusMessage = "برای ارزیابی دقیق‌تر، اطلاعات بیشتری ثبت کنید.",
+        periodLabel = "دوره فعلی (در انتظار ثبت حداقل ۱ آزمون با پاسخ یا ۳ معامله)",
+        contributingAssessments = completedAssessments.size,
+        contributingTrades = finalizedTrades.size,
+        assessmentSubscore = assessmentSubscore,
+        ruleAdherenceSubscore = ruleAdherenceSubscore,
+        riskDisciplineSubscore = riskDisciplineSubscore,
+        totalRecordedTrades = coverage.totalRecordedTrades,
+        evaluatedRiskTrades = coverage.evaluatedRiskTrades,
+        unknownRiskTrades = coverage.unknownRiskTrades,
+        compliantRiskTrades = coverage.compliantRiskTrades,
+        violatedRiskTrades = coverage.violatedRiskTrades,
+        riskDataCoveragePercent = coverage.riskDataCoveragePercent,
+        riskCompliancePercent = coverage.riskCompliancePercent,
+        evaluatedStopLossTrades = coverage.evaluatedStopLossTrades,
+        unknownStopLossTrades = coverage.unknownStopLossTrades,
+        definedStopLossTrades = coverage.definedStopLossTrades,
+        noStopLossTrades = coverage.noStopLossTrades,
+        stopLossDataCoveragePercent = coverage.stopLossDataCoveragePercent,
+        stopLossCompliancePercent = coverage.stopLossCompliancePercent,
+        dataCoverageMessage = coverage.dataCoverageMessage,
+        improvingFactors = listOf("تکمیل اولین آزمون رفتاری در بخش ذهنیت", "ثبت حداقل ۳ معامله در ژورنال"),
+        reducingFactors = emptyList(),
+        explanationText =
+          "تریدپاز هرگز امتیاز تصادفی یا ساختگی تولید نمی‌کند و داده‌های ثبت‌نشده را نشانه انضباط در نظر نمی‌گیرد. پس از تکمیل حداقل یک ارزیابی رفتاری یا ثبت ۳ معامله نهایی‌شده، امتیاز شفاف انضباط محاسبه می‌شود.",
+      )
+    }
+
+    val totalWeight = weightedComponents.sumOf { it.second }
     val finalScore =
       (weightedComponents.sumOf { it.first * it.second } / totalWeight)
         .roundToInt()
@@ -253,18 +466,21 @@ class ScoringEngine(private val contentRepository: ContentRepository) {
     val improving = mutableListOf<String>()
     val reducing = mutableListOf<String>()
 
-    if ((ruleAdherenceSubscore ?: 0) >= 75) improving.add("پایبندی بالا به قوانین شخصی معامله‌گری")
-    else if (ruleAdherenceSubscore != null && ruleAdherenceSubscore < 70) {
+    if (ruleAdherenceSubscore != null && ruleAdherenceSubscore >= 75) {
+      improving.add("پایبندی بالا به قوانین شخصی معامله‌گری")
+    } else if (ruleAdherenceSubscore != null && ruleAdherenceSubscore < 70) {
       reducing.add("تکرار نقض قوانین شخصی در معاملات ثبت‌شده")
     }
 
-    if ((riskDisciplineSubscore ?: 0) >= 75) improving.add("تعریف حد ضرر و کنترل درصد ریسک")
-    else if (riskDisciplineSubscore != null && riskDisciplineSubscore < 70) {
-      reducing.add("نبود حد ضرر یا عبور از سقف ریسک مجاز")
+    if (riskDisciplineSubscore != null && riskDisciplineSubscore >= 75) {
+      improving.add("تعریف حد ضرر و کنترل درصد ریسک در داده‌های معتبر")
+    } else if (riskDisciplineSubscore != null && riskDisciplineSubscore < 70) {
+      reducing.add("ورود بدون حد ضرر یا عبور از سقف ریسک مجاز")
     }
 
-    if ((assessmentSubscore ?: 0) >= 70) improving.add("فراوانی پایین الگوهای پرریسک در خودارزیابی")
-    else if (assessmentSubscore != null && assessmentSubscore < 60) {
+    if (assessmentSubscore != null && assessmentSubscore >= 70) {
+      improving.add("فراوانی پایین الگوهای پرریسک در خودارزیابی")
+    } else if (assessmentSubscore != null && assessmentSubscore < 60) {
       reducing.add("گزارش نشانه‌های پرتکرار سوگیری‌های رفتاری در آزمون‌ها")
     }
 
@@ -285,10 +501,24 @@ class ScoringEngine(private val contentRepository: ContentRepository) {
       assessmentSubscore = assessmentSubscore,
       ruleAdherenceSubscore = ruleAdherenceSubscore,
       riskDisciplineSubscore = riskDisciplineSubscore,
+      totalRecordedTrades = coverage.totalRecordedTrades,
+      evaluatedRiskTrades = coverage.evaluatedRiskTrades,
+      unknownRiskTrades = coverage.unknownRiskTrades,
+      compliantRiskTrades = coverage.compliantRiskTrades,
+      violatedRiskTrades = coverage.violatedRiskTrades,
+      riskDataCoveragePercent = coverage.riskDataCoveragePercent,
+      riskCompliancePercent = coverage.riskCompliancePercent,
+      evaluatedStopLossTrades = coverage.evaluatedStopLossTrades,
+      unknownStopLossTrades = coverage.unknownStopLossTrades,
+      definedStopLossTrades = coverage.definedStopLossTrades,
+      noStopLossTrades = coverage.noStopLossTrades,
+      stopLossDataCoveragePercent = coverage.stopLossDataCoveragePercent,
+      stopLossCompliancePercent = coverage.stopLossCompliancePercent,
+      dataCoverageMessage = coverage.dataCoverageMessage,
       improvingFactors = improving,
       reducingFactors = reducing,
       explanationText =
-        "این امتیاز از ترکیب وزن‌دار خودارزیابی‌های رفتاری (۴۰٪)، پایبندی به قوانین شخصی در ژورنال (۳۵٪) و انضباط حد ضرر و ریسک (۲۵٪) به دست می‌آید و جایگزین تشخیص بالینی نیست.",
+        "این امتیاز از ترکیب وزن‌دار اجزای دارای داده معتبر به دست می‌آید: خودارزیابی رفتاری (۴۰٪)، پایبندی به قوانین شخصی (۳۵٪) و انضباط حد ضرر و ریسک (۲۵٪). وزن اجزای فاقد شواهد کافی نرمال‌سازی می‌شود و داده‌های نامشخص هرگز به‌عنوان رعایت قانون شمرده نمی‌شوند.",
     )
   }
 }

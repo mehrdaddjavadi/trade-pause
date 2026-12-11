@@ -53,6 +53,7 @@ import com.example.core.designsystem.TradePauseTheme
 import com.example.core.localization.CalendarPreference
 import com.example.core.localization.NumeralStyle
 import com.example.core.localization.PersianUtils
+import com.example.data.entities.StopLossStatus
 import com.example.data.entities.TradeEntity
 import com.example.data.entities.TradePlanEntity
 import com.example.ui.components.ConfirmActionDialog
@@ -104,6 +105,7 @@ fun TradeEditorScreen(
   var lessons by remember { mutableStateOf("") }
   var ruleAdherence by remember { mutableStateOf(true) }
   var violatedRules by remember { mutableStateOf("") }
+  var stopLossStatus by remember { mutableStateOf(StopLossStatus.UNKNOWN) }
 
   LaunchedEffect(tradeId, planId) {
     if (!tradeId.isNullOrBlank()) {
@@ -133,6 +135,10 @@ fun TradeEditorScreen(
         lessons = t.lessons
         ruleAdherence = t.ruleAdherence
         violatedRules = t.violatedRulesSummary
+        val parsedSlStatus =
+          runCatching { StopLossStatus.valueOf(t.stopLossStatus) }.getOrDefault(StopLossStatus.UNKNOWN)
+        stopLossStatus =
+          if ((t.stopLoss ?: 0.0) > 0.0) StopLossStatus.STOP_LOSS_DEFINED else parsedSlStatus
       }
       loadedPlan = container.database.tradeDao().getPlanForTradeOnce(tradeId)
     } else if (!planId.isNullOrBlank()) {
@@ -150,6 +156,9 @@ fun TradeEditorScreen(
         riskPctStr = p.plannedRisk?.toString() ?: ""
         entryRationale = p.originalHypothesis
         emotionalState = p.behavioralCondition.ifBlank { "آرام و متمرکز" }
+        stopLossStatus =
+          if ((p.plannedStopLoss ?: 0.0) > 0.0) StopLossStatus.STOP_LOSS_DEFINED
+          else StopLossStatus.UNKNOWN
       }
     }
   }
@@ -180,6 +189,7 @@ fun TradeEditorScreen(
                 entryDate = now,
                 emotionalState = emotionalState,
                 entryRationale = entryRationale,
+                stopLossStatus = stopLossStatus.name,
                 isDraft = true,
                 createdAt = now,
                 updatedAt = now,
@@ -197,6 +207,14 @@ fun TradeEditorScreen(
   fun saveTrade(asDraft: Boolean) {
     scope.launch {
       val now = System.currentTimeMillis()
+      val parsedStopLoss =
+        PersianUtils.parseLocalizedDouble(stopLossStr)?.takeIf { it.isFinite() && it > 0.0 }
+      val resolvedSlStatus =
+        when {
+          parsedStopLoss != null -> StopLossStatus.STOP_LOSS_DEFINED
+          stopLossStatus == StopLossStatus.STOP_LOSS_DEFINED -> StopLossStatus.UNKNOWN
+          else -> stopLossStatus
+        }
       val entity =
         TradeEntity(
           id = activeTradeId,
@@ -207,7 +225,8 @@ fun TradeEditorScreen(
           strategy = strategy.trim(),
           entryPrice = PersianUtils.parseLocalizedDouble(entryPriceStr),
           exitPrice = PersianUtils.parseLocalizedDouble(exitPriceStr),
-          stopLoss = PersianUtils.parseLocalizedDouble(stopLossStr),
+          stopLoss = if (resolvedSlStatus == StopLossStatus.STOP_LOSS_DEFINED) parsedStopLoss else null,
+          stopLossStatus = resolvedSlStatus.name,
           takeProfit = PersianUtils.parseLocalizedDouble(takeProfitStr),
           positionSize = PersianUtils.parseLocalizedDouble(positionSizeStr),
           leverage = PersianUtils.parseLocalizedDouble(leverageStr) ?: 1.0,
@@ -314,11 +333,19 @@ fun TradeEditorScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = stopLossStr,
-            onValueChange = { stopLossStr = it },
+            onValueChange = { newVal ->
+              stopLossStr = newVal
+              val parsed = PersianUtils.parseLocalizedDouble(newVal)
+              if (parsed != null && parsed > 0.0) {
+                stopLossStatus = StopLossStatus.STOP_LOSS_DEFINED
+              } else if (newVal.isBlank() && stopLossStatus == StopLossStatus.STOP_LOSS_DEFINED) {
+                stopLossStatus = StopLossStatus.UNKNOWN
+              }
+            },
             label = { Text("حد ضرر") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("trade_stop_loss_input"),
           )
           OutlinedTextField(
             value = takeProfitStr,
@@ -328,6 +355,28 @@ fun TradeEditorScreen(
             singleLine = true,
             modifier = Modifier.weight(1f),
           )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          "وضعیت حد ضرر (تفکیک معامله بدون حد ضرر از داده ثبت‌نشده):",
+          style = MaterialTheme.typography.labelSmall,
+          color = TradePauseTheme.colors.secondaryText,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          StopLossStatus.entries.forEach { statusOption ->
+            FilterChip(
+              selected = stopLossStatus == statusOption,
+              onClick = {
+                stopLossStatus = statusOption
+                if (statusOption != StopLossStatus.STOP_LOSS_DEFINED) {
+                  stopLossStr = ""
+                }
+              },
+              label = { Text(statusOption.labelFa) },
+              modifier = Modifier.testTag("sl_status_chip_${statusOption.name.lowercase()}"),
+            )
+          }
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -604,10 +653,25 @@ fun TradeDetailScreen(
       }
 
       TradePauseCard {
+        val resolvedSl = container.scoringEngine.resolveStopLossStatus(t)
         Text("جزئیات اجرا و ارزیابی رفتاری", style = MaterialTheme.typography.titleMedium)
         Spacer(modifier = Modifier.height(6.dp))
         Text("جهت: ${if (t.direction == "LONG") "خرید (Long)" else "فروش (Short)"} | اهرم: ${t.leverage}x", style = MaterialTheme.typography.bodySmall)
-        Text("حالت هیجانی: ${t.emotionalState}", style = MaterialTheme.typography.bodySmall)
+        Text(
+          text =
+            if (resolvedSl == StopLossStatus.STOP_LOSS_DEFINED && t.stopLoss != null)
+              "وضعیت حد ضرر: ${resolvedSl.labelFa} (${t.stopLoss})"
+            else "وضعیت حد ضرر: ${resolvedSl.labelFa}",
+          style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+          text =
+            t.riskPercentage?.let { "ریسک ثبت‌شده: ${PersianUtils.formatPercent(it, 2, numeralStyle)}" }
+              ?: "ریسک ثبت‌شده: نامشخص (در محاسبه رعایت ریسک لحاظ نمی‌شود)",
+          style = MaterialTheme.typography.bodySmall,
+          color = if (t.riskPercentage == null) TradePauseTheme.colors.secondaryText else MaterialTheme.colorScheme.onSurface,
+        )
+        Text("حالت هیجانی: ${t.emotionalState.ifBlank { "ثبت‌نشده" }}", style = MaterialTheme.typography.bodySmall)
         if (t.entryRationale.isNotBlank()) Text("دلیل ورود: ${t.entryRationale}", style = MaterialTheme.typography.bodySmall)
         if (t.exitRationale.isNotBlank()) Text("دلیل خروج: ${t.exitRationale}", style = MaterialTheme.typography.bodySmall)
         if (t.mistakes.isNotBlank()) Text("اشتباهات: ${t.mistakes}", style = MaterialTheme.typography.bodySmall, color = TradePauseTheme.colors.warning)

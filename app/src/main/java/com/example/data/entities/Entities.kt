@@ -110,6 +110,12 @@ data class BehavioralIndicatorEntity(
   val createdAt: Long,
 )
 
+enum class StopLossStatus(val labelFa: String) {
+  STOP_LOSS_DEFINED("حد ضرر تعیین شده"),
+  NO_STOP_LOSS("بدون حد ضرر وارد شدم"),
+  UNKNOWN("نامشخص / ثبت‌نشده"),
+}
+
 @JsonClass(generateAdapter = true)
 @Entity(
   tableName = "trades",
@@ -142,6 +148,7 @@ data class TradeEntity(
   val lessons: String = "",
   val ruleAdherence: Boolean = true,
   val violatedRulesSummary: String = "",
+  val stopLossStatus: String = StopLossStatus.UNKNOWN.name,
   val isDraft: Boolean = false,
   val createdAt: Long,
   val updatedAt: Long,

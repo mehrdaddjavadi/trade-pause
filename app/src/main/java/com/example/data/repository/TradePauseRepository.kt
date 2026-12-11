@@ -17,6 +17,7 @@ import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.LearningProgressEntity
 import com.example.data.entities.LegalAcceptanceEntity
 import com.example.data.entities.LocalUserProfileEntity
+import com.example.data.entities.StopLossStatus
 import com.example.data.entities.TradeAttachmentEntity
 import com.example.data.entities.TradeEntity
 import com.example.data.entities.TradePlanEntity
@@ -520,7 +521,18 @@ class TradePauseRepository(
         if (payload.behavioralIndicators.isNotEmpty()) {
           assessmentDao.insertIndicators(payload.behavioralIndicators)
         }
-        val validTrades = payload.trades.filter { it.id.isNotBlank() && it.symbol.isNotBlank() }
+        val validTrades =
+          payload.trades
+            .filter { it.id.isNotBlank() && it.symbol.isNotBlank() }
+            .map { t ->
+              if (t.stopLoss != null && t.stopLoss.isFinite() && t.stopLoss > 0.0 &&
+                t.stopLossStatus == StopLossStatus.UNKNOWN.name
+              ) {
+                t.copy(stopLossStatus = StopLossStatus.STOP_LOSS_DEFINED.name)
+              } else {
+                t
+              }
+            }
         if (validTrades.isNotEmpty()) {
           tradeDao.insertTrades(validTrades)
         }
