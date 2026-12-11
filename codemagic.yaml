@@ -1,0 +1,58 @@
+workflows:
+  android-release-workflow:
+    name: TradePause Android Release
+    instance_type: linux_x2
+    max_build_duration: 60
+    environment:
+      android_signing:
+        - tradepause_keystore
+      vars:
+        PACKAGE_NAME: "ir.mehrdadjavadi.tradepause"
+      java: 21
+    scripts:
+      - name: Set up local.properties and Gradle wrapper
+        script: |
+          set -euo pipefail
+          chmod +x gradlew
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > "${CM_BUILD_DIR:-.}/local.properties"
+      - name: Verify release keystore configuration
+        script: |
+          set -euo pipefail
+          if [ -z "${CM_KEYSTORE_PATH:-}" ] || [ ! -f "${CM_KEYSTORE_PATH}" ]; then
+            echo "ERROR: Android keystore 'tradepause_keystore' is missing."
+            echo "Upload your JKS keystore in Codemagic UI under Code signing identities"
+            echo "with reference name 'tradepause_keystore' and alias 'tradepause-release'."
+            exit 1
+          fi
+      - name: Run unit tests
+        script: |
+          set -euo pipefail
+          ./gradlew :app:testDebugUnitTest
+        test_report: app/build/test-results/testDebugUnitTest/TEST-*.xml
+      - name: Build signed release AAB and APK
+        script: |
+          set -euo pipefail
+          INIT_SCRIPT="$(mktemp /tmp/cm-signing.XXXXXX.gradle)"
+          trap 'rm -f "$INIT_SCRIPT"' EXIT
+          printf '%s\n' \
+            'allprojects { proj ->' \
+            '    proj.afterEvaluate {' \
+            '        def androidExt = proj.extensions.findByName("android")' \
+            '        if (androidExt != null) {' \
+            '            def releaseSigning = androidExt.signingConfigs.findByName("release")' \
+            '            def ksPath = System.getenv("CM_KEYSTORE_PATH")' \
+            '            if (releaseSigning != null && ksPath != null && !ksPath.trim().isEmpty()) {' \
+            '                releaseSigning.storeFile = new File(ksPath)' \
+            '                releaseSigning.storePassword = System.getenv("CM_KEYSTORE_PASSWORD")' \
+            '                def alias = System.getenv("CM_KEY_ALIAS")' \
+            '                releaseSigning.keyAlias = (alias != null && !alias.trim().isEmpty()) ? alias : "tradepause-release"' \
+            '                releaseSigning.keyPassword = System.getenv("CM_KEY_PASSWORD")' \
+            '            }' \
+            '        }' \
+            '    }' \
+            '}' > "$INIT_SCRIPT"
+          ./gradlew --init-script "$INIT_SCRIPT" :app:bundleRelease :app:assembleRelease
+    artifacts:
+      - app/build/outputs/**/*.aab
+      - app/build/outputs/**/*.apk
+      - app/build/outputs/**/mapping.txt
