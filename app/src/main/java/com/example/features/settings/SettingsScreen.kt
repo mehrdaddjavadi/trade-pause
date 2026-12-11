@@ -1,5 +1,10 @@
 package com.example.features.settings
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -31,15 +36,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.core.di.AppContainer
+import androidx.core.content.ContextCompat
 import com.example.core.designsystem.TradePauseTheme
 import com.example.core.designsystem.TradePauseThemeMode
+import com.example.core.di.AppContainer
 import com.example.core.localization.CalendarPreference
 import com.example.core.localization.NumeralStyle
 import com.example.core.localization.PersianUtils
+import com.example.core.notifications.ReminderKind
 import com.example.ui.components.TradePauseCard
 import com.example.ui.components.TradePauseTopBar
 import kotlinx.coroutines.launch
@@ -60,6 +68,7 @@ fun SettingsScreen(
 ) {
   val prefs by container.repository.prefsRepo.preferencesFlow.collectAsState(initial = null)
   val scope = rememberCoroutineScope()
+  val context = LocalContext.current
   val p = prefs ?: return
 
   var balanceStr by remember(p.defaultBalance) { mutableStateOf(p.defaultBalance?.toString() ?: "") }
@@ -69,6 +78,73 @@ fun SettingsScreen(
   var cooldownMinStr by remember(p.defaultCooldownMinutes) { mutableStateOf(p.defaultCooldownMinutes.toString()) }
   var consecLossStr by remember(p.maxConsecutiveLossesAlert) { mutableStateOf(p.maxConsecutiveLossesAlert.toString()) }
   var savedMessage by remember { mutableStateOf<String?>(null) }
+  var configError by remember { mutableStateOf<String?>(null) }
+  var reminderStatusMessage by remember { mutableStateOf<String?>(null) }
+  var pendingReminderKind by remember { mutableStateOf<ReminderKind?>(null) }
+
+  fun applyReminderUpdate(
+    daily: Boolean = p.dailyReflectionReminder,
+    weekly: Boolean = p.weeklyReviewReminder,
+    learning: Boolean = p.learningReminder,
+    discipline: Boolean = p.disciplineReminder,
+  ) {
+    scope.launch {
+      container.repository.prefsRepo.updateNotificationPreferences(daily, weekly, learning, discipline)
+      val updated = container.repository.prefsRepo.getCurrent()
+      container.reminderScheduler.syncReminders(updated)
+      reminderStatusMessage =
+        if (daily || weekly || learning || discipline) {
+          "یادآورهای محلی انتخاب‌شده روی این دستگاه زمان‌بندی شدند."
+        } else {
+          "همه یادآورهای محلی غیرفعال شدند."
+        }
+    }
+  }
+
+  val notificationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      val pending = pendingReminderKind
+      pendingReminderKind = null
+      if (granted && pending != null) {
+        when (pending) {
+          ReminderKind.DAILY_REFLECTION -> applyReminderUpdate(daily = true)
+          ReminderKind.WEEKLY_REVIEW -> applyReminderUpdate(weekly = true)
+          ReminderKind.LEARNING -> applyReminderUpdate(learning = true)
+          ReminderKind.DISCIPLINE -> applyReminderUpdate(discipline = true)
+        }
+      } else if (!granted) {
+        reminderStatusMessage =
+          "مجوز ارسال اعلان اندروید تأیید نشد؛ بدون مجوز اعلان، یادآورهای محلی فعال نمی‌شوند."
+      }
+    }
+
+  fun onToggleReminder(kind: ReminderKind, enabled: Boolean) {
+    if (!enabled) {
+      when (kind) {
+        ReminderKind.DAILY_REFLECTION -> applyReminderUpdate(daily = false)
+        ReminderKind.WEEKLY_REVIEW -> applyReminderUpdate(weekly = false)
+        ReminderKind.LEARNING -> applyReminderUpdate(learning = false)
+        ReminderKind.DISCIPLINE -> applyReminderUpdate(discipline = false)
+      }
+      return
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val granted =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+          PackageManager.PERMISSION_GRANTED
+      if (!granted) {
+        pendingReminderKind = kind
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        return
+      }
+    }
+    when (kind) {
+      ReminderKind.DAILY_REFLECTION -> applyReminderUpdate(daily = true)
+      ReminderKind.WEEKLY_REVIEW -> applyReminderUpdate(weekly = true)
+      ReminderKind.LEARNING -> applyReminderUpdate(learning = true)
+      ReminderKind.DISCIPLINE -> applyReminderUpdate(discipline = true)
+    }
+  }
 
   Scaffold(
     topBar = {
@@ -239,25 +315,60 @@ fun SettingsScreen(
         Spacer(modifier = Modifier.height(10.dp))
         Button(
           onClick = {
-            scope.launch {
-              container.repository.prefsRepo.updateTradingConfig(
-                baseCurrency = p.baseCurrency,
-                defaultBalance = PersianUtils.parseLocalizedDouble(balanceStr),
-                defaultRiskPercent = (PersianUtils.parseLocalizedDouble(riskPctStr) ?: 1.0).coerceIn(0.1, 20.0),
-                dailyMaxLossPercent = (PersianUtils.parseLocalizedDouble(dailyLossStr) ?: 3.0).coerceIn(0.5, 50.0),
-                maxDailyTrades = (PersianUtils.parseLocalizedInt(maxDailyTradesStr) ?: 3).coerceIn(1, 50),
-                defaultCooldownMinutes = (PersianUtils.parseLocalizedInt(cooldownMinStr) ?: 30).coerceIn(5, 240),
-                maxConsecutiveLossesAlert = (PersianUtils.parseLocalizedInt(consecLossStr) ?: 2).coerceIn(1, 10),
-                preferredMarket = p.preferredMarket,
-                experienceLevel = p.experienceLevel,
-                tradingStyle = p.tradingStyle,
-              )
-              savedMessage = "تنظیمات با موفقیت ذخیره شد."
+            val parsedBalance =
+              if (balanceStr.isBlank()) null else PersianUtils.parseLocalizedDouble(balanceStr)
+            val parsedRisk = PersianUtils.parseLocalizedDouble(riskPctStr)
+            val parsedDailyLoss = PersianUtils.parseLocalizedDouble(dailyLossStr)
+            val parsedMaxTrades = PersianUtils.parseLocalizedInt(maxDailyTradesStr)
+            val parsedCooldown = PersianUtils.parseLocalizedInt(cooldownMinStr)
+            val parsedConsec = PersianUtils.parseLocalizedInt(consecLossStr)
+
+            val err =
+              when {
+                balanceStr.isNotBlank() && (parsedBalance == null || !parsedBalance.isFinite() || parsedBalance <= 0.0) ->
+                  "موجودی پیش‌فرض در صورت وارد شدن باید عددی متناهی و بزرگ‌تر از صفر باشد."
+                parsedRisk == null || !parsedRisk.isFinite() || parsedRisk < 0.1 || parsedRisk > 20.0 ->
+                  "درصد ریسک پایه باید بین ۰.۱ تا ۲۰ درصد باشد."
+                parsedDailyLoss == null || !parsedDailyLoss.isFinite() || parsedDailyLoss < 0.5 || parsedDailyLoss > 50.0 ->
+                  "سقف زیان روزانه باید بین ۰.۵ تا ۵۰ درصد باشد."
+                parsedMaxTrades == null || parsedMaxTrades !in 1..50 ->
+                  "سقف تعداد معامله روزانه باید بین ۱ تا ۵۰ باشد."
+                parsedCooldown == null || parsedCooldown !in 5..240 ->
+                  "زمان مکث باید بین ۵ تا ۲۴۰ دقیقه باشد."
+                parsedConsec == null || parsedConsec !in 1..10 ->
+                  "آستانه هشدار ضرر پیاپی باید بین ۱ تا ۱۰ باشد."
+                else -> null
+              }
+
+            if (err != null) {
+              configError = err
+              savedMessage = null
+            } else {
+              configError = null
+              scope.launch {
+                container.repository.prefsRepo.updateTradingConfig(
+                  baseCurrency = p.baseCurrency,
+                  defaultBalance = parsedBalance,
+                  defaultRiskPercent = parsedRisk!!,
+                  dailyMaxLossPercent = parsedDailyLoss!!,
+                  maxDailyTrades = parsedMaxTrades!!,
+                  defaultCooldownMinutes = parsedCooldown!!,
+                  maxConsecutiveLossesAlert = parsedConsec!!,
+                  preferredMarket = p.preferredMarket,
+                  experienceLevel = p.experienceLevel,
+                  tradingStyle = p.tradingStyle,
+                )
+                savedMessage = "تنظیمات با موفقیت ذخیره شد."
+              }
             }
           },
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().testTag("settings_save_config_button"),
         ) {
           Text("ذخیره تنظیمات ریسک")
+        }
+        configError?.let { err ->
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(err, style = MaterialTheme.typography.labelSmall, color = TradePauseTheme.colors.danger)
         }
         savedMessage?.let {
           Spacer(modifier = Modifier.height(4.dp))
@@ -265,28 +376,24 @@ fun SettingsScreen(
         }
       }
 
-      // 17.4 Local Notification Preferences (No push service)
+      // 17.4 Local Notification Preferences (Offline AlarmManager, no push service)
       TradePauseCard {
-        Text("یادآورهای محلی اختیاری (بدون سرویس پوش)", style = MaterialTheme.typography.titleMedium)
-        ReminderSwitch("بازاندیشی روزانه", p.dailyReflectionReminder) { v ->
-          scope.launch {
-            container.repository.prefsRepo.updateNotificationPreferences(v, p.weeklyReviewReminder, p.learningReminder, p.disciplineReminder)
-          }
+        Text("یادآورهای محلی اختیاری (بدون اینترنت و سرویس پوش)", style = MaterialTheme.typography.titleMedium)
+        ReminderSwitch("بازاندیشی روزانه", p.dailyReflectionReminder, testTag = "reminder_daily_switch") { v ->
+          onToggleReminder(ReminderKind.DAILY_REFLECTION, v)
         }
-        ReminderSwitch("مرور هفتگی عملکرد", p.weeklyReviewReminder) { v ->
-          scope.launch {
-            container.repository.prefsRepo.updateNotificationPreferences(p.dailyReflectionReminder, v, p.learningReminder, p.disciplineReminder)
-          }
+        ReminderSwitch("مرور هفتگی عملکرد", p.weeklyReviewReminder, testTag = "reminder_weekly_switch") { v ->
+          onToggleReminder(ReminderKind.WEEKLY_REVIEW, v)
         }
-        ReminderSwitch("تمرین‌های آزمایشگاه یادگیری", p.learningReminder) { v ->
-          scope.launch {
-            container.repository.prefsRepo.updateNotificationPreferences(p.dailyReflectionReminder, p.weeklyReviewReminder, v, p.disciplineReminder)
-          }
+        ReminderSwitch("تمرین‌های آزمایشگاه یادگیری", p.learningReminder, testTag = "reminder_learning_switch") { v ->
+          onToggleReminder(ReminderKind.LEARNING, v)
         }
-        ReminderSwitch("یادآور انضباط شخصی", p.disciplineReminder) { v ->
-          scope.launch {
-            container.repository.prefsRepo.updateNotificationPreferences(p.dailyReflectionReminder, p.weeklyReviewReminder, p.learningReminder, v)
-          }
+        ReminderSwitch("یادآور انضباط شخصی", p.disciplineReminder, testTag = "reminder_discipline_switch") { v ->
+          onToggleReminder(ReminderKind.DISCIPLINE, v)
+        }
+        reminderStatusMessage?.let { msg ->
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(msg, style = MaterialTheme.typography.labelSmall, color = TradePauseTheme.colors.secondaryText)
         }
       }
 
@@ -316,13 +423,18 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ReminderSwitch(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun ReminderSwitch(
+  label: String,
+  checked: Boolean,
+  testTag: String,
+  onCheckedChange: (Boolean) -> Unit,
+) {
   Row(
     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(label, style = MaterialTheme.typography.bodyMedium)
-    Switch(checked = checked, onCheckedChange = onCheckedChange)
+    Switch(checked = checked, onCheckedChange = onCheckedChange, modifier = Modifier.testTag(testTag))
   }
 }

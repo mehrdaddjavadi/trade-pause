@@ -307,7 +307,7 @@ fun LessonDetailScreen(
     if (lesson == null) {
       Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
         EmptyStateView(
-          icon = Icons.Outlined.MenuBook,
+          icon = Icons.AutoMirrored.Outlined.MenuBook,
           title = "درس مورد نظر یافت نشد",
           description = "شناسه درس در بسته محتوای آفلاین موجود نیست.",
           actionLabel = "بازگشت",

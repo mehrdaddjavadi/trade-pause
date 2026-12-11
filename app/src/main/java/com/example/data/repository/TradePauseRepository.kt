@@ -9,6 +9,7 @@ import com.example.core.content.LessonProgressStatus
 import com.example.core.database.TradePauseDatabase
 import com.example.core.datastore.AppPreferencesState
 import com.example.core.datastore.UserPreferencesRepository
+import com.example.core.notifications.ReminderScheduler
 import com.example.data.entities.ActivityRecordEntity
 import com.example.data.entities.AssessmentAnswerEntity
 import com.example.data.entities.BehavioralAssessmentEntity
@@ -22,6 +23,7 @@ import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.LearningProgressEntity
 import com.example.data.entities.LegalAcceptanceEntity
 import com.example.data.entities.LocalUserProfileEntity
+import com.example.data.entities.RuleAdherenceStatus
 import com.example.data.entities.StopLossStatus
 import com.example.data.entities.TradeAttachmentEntity
 import com.example.data.entities.TradeEntity
@@ -47,12 +49,18 @@ data class StorageUsageStats(
   val rulesCount: Int,
 )
 
+data class BackupRestoreOutcome(
+  val restoredAttachmentsCount: Int,
+  val skippedAttachmentsCount: Int,
+)
+
 class TradePauseRepository(
   private val context: Context,
   private val db: TradePauseDatabase,
   val prefsRepo: UserPreferencesRepository,
   val contentRepo: ContentRepository,
   val backupManager: BackupManager,
+  val reminderScheduler: ReminderScheduler? = null,
 ) {
   private val profileDao = db.profileAndLegalDao()
   private val ruleDao = db.tradingRuleDao()
@@ -238,6 +246,8 @@ class TradePauseRepository(
         )
       )
     }
+
+    reminderScheduler?.syncReminders(prefsRepo.getCurrent())
   }
 
   suspend fun logActivity(type: String, entityId: String, titleFa: String, metadata: String = "") {
@@ -325,7 +335,7 @@ class TradePauseRepository(
               isNew -> "ثبت معامله ${trade.symbol}"
               else -> "ویرایش معامله ${trade.symbol}"
             },
-          metadata = if (trade.ruleAdherence) "منطبق با قوانین" else "دارای مغایرت قانون",
+          metadata = trade.resolvedRuleAdherenceStatus().labelFa,
           timestamp = System.currentTimeMillis(),
         )
       )
@@ -630,94 +640,165 @@ class TradePauseRepository(
       )
     }
 
-  suspend fun restoreFromPayload(payload: BackupPayload) =
+  suspend fun restoreFromPayload(payload: BackupPayload): BackupRestoreOutcome =
     withContext(Dispatchers.IO) {
-      // Clean existing attachment files before replacing
-      File(context.filesDir, "trade_charts").listFiles()?.forEach { it.delete() }
+      val tradeChartsDir = File(context.filesDir, "trade_charts")
+      val stagingDir = File(context.filesDir, "trade_charts_staging_${UUID.randomUUID()}")
+      val priorBackupDir = File(context.filesDir, "trade_charts_backup_${UUID.randomUUID()}")
 
-      val restoredAttachments =
-        payload.attachments.mapNotNull { dto ->
-          val att = dto.attachment
-          val newPath =
-            backupManager.restoreAttachmentImageFile(att.id, att.fileName, dto.imageBase64)
-          if (newPath != null) att.copy(localUri = newPath) else att
-        }
-
-      db.withTransaction {
-        db.clearAllTables()
-        payload.profile?.let { profileDao.upsertProfile(it) }
-        if (payload.legalAcceptances.isNotEmpty()) {
-          profileDao.upsertLegalAcceptances(payload.legalAcceptances)
-        }
-        if (payload.tradingRules.isNotEmpty()) {
-          ruleDao.insertAll(payload.tradingRules)
-        }
-        if (payload.assessments.isNotEmpty()) {
-          assessmentDao.insertAssessments(payload.assessments)
-        }
-        if (payload.assessmentAnswers.isNotEmpty()) {
-          assessmentDao.insertAnswers(payload.assessmentAnswers)
-        }
-        if (payload.behavioralIndicators.isNotEmpty()) {
-          assessmentDao.insertIndicators(payload.behavioralIndicators)
-        }
-        val validTrades =
-          payload.trades
-            .filter { it.id.isNotBlank() && it.symbol.isNotBlank() }
-            .map { t ->
+      val validTrades =
+        payload.trades
+          .filter { it.id.isNotBlank() && it.symbol.isNotBlank() }
+          .map { t ->
+            val slStatus =
               if (t.stopLoss != null && t.stopLoss.isFinite() && t.stopLoss > 0.0 &&
                 t.stopLossStatus == StopLossStatus.UNKNOWN.name
               ) {
-                t.copy(stopLossStatus = StopLossStatus.STOP_LOSS_DEFINED.name)
+                StopLossStatus.STOP_LOSS_DEFINED.name
               } else {
-                t
+                t.stopLossStatus
               }
-            }
-        if (validTrades.isNotEmpty()) {
-          tradeDao.insertTrades(validTrades)
-        }
-        val validTradeIds = validTrades.map { it.id }.toSet()
-        val validPlans =
-          payload.tradePlans.filter { it.tradeId == null || it.tradeId in validTradeIds }
-        if (validPlans.isNotEmpty()) {
-          tradeDao.insertPlans(validPlans)
-        }
-        val validAtts = restoredAttachments.filter { it.tradeId in validTradeIds }
-        if (validAtts.isNotEmpty()) {
-          tradeDao.insertAttachments(validAtts)
-        }
-        if (payload.cooldowns.isNotEmpty()) {
-          cooldownActivityDao.insertCooldowns(payload.cooldowns)
-        }
-        if (payload.learningProgress.isNotEmpty()) {
-          learningDao.insertAllProgress(payload.learningProgress)
-        }
-        if (payload.bookmarks.isNotEmpty()) {
-          learningDao.insertBookmarks(payload.bookmarks)
-        }
-        if (payload.activities.isNotEmpty()) {
-          cooldownActivityDao.insertActivities(payload.activities)
-        }
-        val validSnapshots =
-          payload.dailyEquitySnapshots.filter {
-            it.tradingDate.isNotBlank() && it.startingEquity.isFinite() && it.startingEquity > 0.0
+            val adherenceStatus =
+              if (payload.backupSchemaVersion <= 2) {
+                when {
+                  !t.ruleAdherence -> RuleAdherenceStatus.VIOLATED
+                  !t.isDraft && t.ruleAdherence -> RuleAdherenceStatus.ADHERED
+                  else -> RuleAdherenceStatus.UNKNOWN
+                }
+              } else {
+                runCatching { RuleAdherenceStatus.valueOf(t.ruleAdherenceStatus) }
+                  .getOrDefault(
+                    when {
+                      !t.ruleAdherence -> RuleAdherenceStatus.VIOLATED
+                      !t.isDraft && t.ruleAdherence -> RuleAdherenceStatus.ADHERED
+                      else -> RuleAdherenceStatus.UNKNOWN
+                    }
+                  )
+              }
+            t.copy(
+              stopLossStatus = slStatus,
+              ruleAdherenceStatus = adherenceStatus.name,
+              ruleAdherence = adherenceStatus == RuleAdherenceStatus.ADHERED,
+            )
           }
-        if (validSnapshots.isNotEmpty()) {
-          dailyEquityDao.insertAll(validSnapshots)
+      val validTradeIds = validTrades.map { it.id }.toSet()
+
+      stagingDir.mkdirs()
+      var skippedAttachments = 0
+      val restoredAttachments = mutableListOf<TradeAttachmentEntity>()
+
+      try {
+        for (dto in payload.attachments) {
+          val att = dto.attachment
+          if (att.tradeId !in validTradeIds) {
+            continue
+          }
+          val stagedFile =
+            backupManager.restoreAttachmentImageFileToDir(
+              targetDir = stagingDir,
+              attachmentId = att.id,
+              fileName = att.fileName,
+              base64Data = dto.imageBase64,
+            )
+          if (stagedFile != null && stagedFile.exists() && stagedFile.length() > 0L) {
+            val finalPath = File(tradeChartsDir, stagedFile.name).absolutePath
+            restoredAttachments.add(att.copy(localUri = finalPath))
+          } else {
+            skippedAttachments++
+          }
         }
-        val validChecklistRuns =
-          payload.checklistRuns.filter { it.id.isNotBlank() && it.checklistId.isNotBlank() }
-        if (validChecklistRuns.isNotEmpty()) {
-          learningDao.insertAllChecklistRuns(validChecklistRuns)
+
+        db.withTransaction {
+          db.clearAllTables()
+          payload.profile?.let { profileDao.upsertProfile(it) }
+          if (payload.legalAcceptances.isNotEmpty()) {
+            profileDao.upsertLegalAcceptances(payload.legalAcceptances)
+          }
+          if (payload.tradingRules.isNotEmpty()) {
+            ruleDao.insertAll(payload.tradingRules)
+          }
+          if (payload.assessments.isNotEmpty()) {
+            assessmentDao.insertAssessments(payload.assessments)
+          }
+          if (payload.assessmentAnswers.isNotEmpty()) {
+            assessmentDao.insertAnswers(payload.assessmentAnswers)
+          }
+          if (payload.behavioralIndicators.isNotEmpty()) {
+            assessmentDao.insertIndicators(payload.behavioralIndicators)
+          }
+          if (validTrades.isNotEmpty()) {
+            tradeDao.insertTrades(validTrades)
+          }
+          val validPlans =
+            payload.tradePlans.filter { it.tradeId == null || it.tradeId in validTradeIds }
+          if (validPlans.isNotEmpty()) {
+            tradeDao.insertPlans(validPlans)
+          }
+          if (restoredAttachments.isNotEmpty()) {
+            tradeDao.insertAttachments(restoredAttachments)
+          }
+          if (payload.cooldowns.isNotEmpty()) {
+            cooldownActivityDao.insertCooldowns(payload.cooldowns)
+          }
+          if (payload.learningProgress.isNotEmpty()) {
+            learningDao.insertAllProgress(payload.learningProgress)
+          }
+          if (payload.bookmarks.isNotEmpty()) {
+            learningDao.insertBookmarks(payload.bookmarks)
+          }
+          if (payload.activities.isNotEmpty()) {
+            cooldownActivityDao.insertActivities(payload.activities)
+          }
+          val validSnapshots =
+            payload.dailyEquitySnapshots.filter {
+              it.tradingDate.isNotBlank() && it.startingEquity.isFinite() && it.startingEquity > 0.0
+            }
+          if (validSnapshots.isNotEmpty()) {
+            dailyEquityDao.insertAll(validSnapshots)
+          }
+          val validChecklistRuns =
+            payload.checklistRuns.filter { it.id.isNotBlank() && it.checklistId.isNotBlank() }
+          if (validChecklistRuns.isNotEmpty()) {
+            learningDao.insertAllChecklistRuns(validChecklistRuns)
+          }
         }
+
+        // DB transaction committed successfully -> atomically swap attachment directories
+        if (tradeChartsDir.exists()) {
+          if (!tradeChartsDir.renameTo(priorBackupDir)) {
+            tradeChartsDir.copyRecursively(priorBackupDir, overwrite = true)
+            tradeChartsDir.deleteRecursively()
+          }
+        }
+        if (!stagingDir.renameTo(tradeChartsDir)) {
+          tradeChartsDir.mkdirs()
+          stagingDir.listFiles()?.forEach { f ->
+            f.copyTo(File(tradeChartsDir, f.name), overwrite = true)
+          }
+          stagingDir.deleteRecursively()
+        }
+        priorBackupDir.deleteRecursively()
+      } catch (t: Throwable) {
+        stagingDir.deleteRecursively()
+        if (!tradeChartsDir.exists() && priorBackupDir.exists()) {
+          priorBackupDir.renameTo(tradeChartsDir)
+        }
+        throw t
       }
 
-      prefsRepo.restoreFromState(backupManager.dtoToPreferencesState(payload.preferences))
+      val restoredPrefs = backupManager.dtoToPreferencesState(payload.preferences)
+      prefsRepo.restoreFromState(restoredPrefs)
+      reminderScheduler?.syncReminders(restoredPrefs)
       logActivity("BACKUP_RESTORED", "backup", "بازیابی اطلاعات از فایل پشتیبان")
+      BackupRestoreOutcome(
+        restoredAttachmentsCount = restoredAttachments.size,
+        skippedAttachmentsCount = skippedAttachments,
+      )
     }
 
   suspend fun resetAllUserData() =
     withContext(Dispatchers.IO) {
+      reminderScheduler?.cancelAllReminders()
       File(context.filesDir, "trade_charts").deleteRecursively()
       db.clearAllTables()
       prefsRepo.clearAll()

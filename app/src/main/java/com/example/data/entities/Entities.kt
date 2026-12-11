@@ -116,6 +116,12 @@ enum class StopLossStatus(val labelFa: String) {
   UNKNOWN("نامشخص / ثبت‌نشده"),
 }
 
+enum class RuleAdherenceStatus(val labelFa: String) {
+  ADHERED("منطبق با قوانین"),
+  VIOLATED("نقض قانون"),
+  UNKNOWN("نامشخص / ثبت‌نشده"),
+}
+
 @JsonClass(generateAdapter = true)
 @Entity(
   tableName = "trades",
@@ -146,14 +152,19 @@ data class TradeEntity(
   val exitRationale: String = "",
   val mistakes: String = "",
   val lessons: String = "",
-  val ruleAdherence: Boolean = true,
+  val ruleAdherence: Boolean = false,
+  val ruleAdherenceStatus: String = RuleAdherenceStatus.UNKNOWN.name,
   val violatedRulesSummary: String = "",
   val stopLossStatus: String = StopLossStatus.UNKNOWN.name,
   val baseCurrency: String = "",
   val isDraft: Boolean = false,
   val createdAt: Long,
   val updatedAt: Long,
-)
+) {
+  fun resolvedRuleAdherenceStatus(): RuleAdherenceStatus =
+    runCatching { RuleAdherenceStatus.valueOf(ruleAdherenceStatus) }
+      .getOrDefault(RuleAdherenceStatus.UNKNOWN)
+}
 
 @JsonClass(generateAdapter = true)
 @Entity(

@@ -2,7 +2,9 @@ package com.example.domain.engines
 
 import com.example.core.localization.PersianUtils
 import com.example.data.entities.DailyEquitySnapshotEntity
+import com.example.data.entities.RuleAdherenceStatus
 import com.example.data.entities.TradeEntity
+import java.util.Calendar
 import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.max
@@ -61,7 +63,9 @@ data class TradeAnalyticsReport(
   val maxConsecutiveWins: Int,
   val maxConsecutiveLosses: Int,
   val ruleAdherencePercent: Double?,
-  val totalNetPnl: Double,
+  val totalNetPnl: Double?,
+  val isCurrencyConsistent: Boolean = true,
+  val currencyWarningMessage: String? = null,
   val cumulativePnlSeries: List<Double>,
   val emotionalPerformanceBars: List<Pair<String, Double>>,
   val correlations: List<BehavioralCorrelationInsight>,
@@ -70,12 +74,14 @@ data class TradeAnalyticsReport(
 )
 
 data class WhatIfReport(
-  val actualNetPnl: Double,
-  val hypotheticalNetPnl: Double,
-  val difference: Double,
+  val actualNetPnl: Double?,
+  val hypotheticalNetPnl: Double?,
+  val difference: Double?,
   val affectedTradesCount: Int,
   val scenarioTitle: String,
   val explanation: String,
+  val isCalculable: Boolean = true,
+  val unavailableReason: String? = null,
   val disclaimer: String =
     "این نتیجه یک شبیه‌سازی فرضی بر اساس داده‌های تاریخی شماست و تضمین عملکرد واقعی در بازار نیست.",
 )
@@ -88,11 +94,27 @@ class AnalyticsEngine {
     nowMillis: Long = System.currentTimeMillis(),
     customStartMillis: Long? = null,
     customEndMillis: Long? = null,
+    timeZone: TimeZone = TimeZone.getDefault(),
   ): List<TradeEntity> {
     val cutoff =
       when (period) {
         AnalyticsPeriod.ALL -> return trades
-        AnalyticsPeriod.DAILY -> nowMillis - 24L * 3600_000L
+        AnalyticsPeriod.DAILY -> {
+          val cal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+          }
+          val dayStart = cal.timeInMillis
+          cal.set(Calendar.HOUR_OF_DAY, 23)
+          cal.set(Calendar.MINUTE, 59)
+          cal.set(Calendar.SECOND, 59)
+          cal.set(Calendar.MILLISECOND, 999)
+          val dayEnd = cal.timeInMillis
+          return trades.filter { (it.exitDate ?: it.entryDate) in dayStart..dayEnd }
+        }
         AnalyticsPeriod.WEEKLY -> nowMillis - 7L * 24L * 3600_000L
         AnalyticsPeriod.MONTHLY -> nowMillis - 30L * 24L * 3600_000L
         AnalyticsPeriod.CUSTOM -> {
@@ -143,14 +165,16 @@ class AnalyticsEngine {
         cumulativePnlDrawdownAmount = null,
         drawdownDataStatus = DrawdownDataStatus.NO_DATA,
         drawdownMethod = DrawdownMethod.UNAVAILABLE,
-        drawdownCurrency = expectedBaseCurrency?.trim()?.takeIf { it.isNotEmpty() },
+        drawdownCurrency = expectedBaseCurrency?.trim()?.uppercase()?.takeIf { it.isNotEmpty() },
         drawdownStatusMessage = "در این بازه معامله نهایی‌شده‌ای ثبت نشده است.",
         initialEquityUsed = null,
         equityCurvePoints = emptyList(),
         maxConsecutiveWins = 0,
         maxConsecutiveLosses = 0,
         ruleAdherencePercent = null,
-        totalNetPnl = 0.0,
+        totalNetPnl = null,
+        isCurrencyConsistent = true,
+        currencyWarningMessage = null,
         cumulativePnlSeries = emptyList(),
         emotionalPerformanceBars = emptyList(),
         correlations = emptyList(),
@@ -167,16 +191,44 @@ class AnalyticsEngine {
     val winRate =
       if (withValidResult.isNotEmpty()) (wins.size.toDouble() / withValidResult.size) * 100.0 else null
 
-    val avgWin = if (wins.isNotEmpty()) wins.mapNotNull { it.netResult }.average() else null
-    val avgLoss = if (losses.isNotEmpty()) losses.mapNotNull { it.netResult }.average() else null
-
-    val risks = finalized.mapNotNull { it.riskPercentage?.takeIf { r -> r.isFinite() && r > 0.0 } }
+    val risks =
+      finalized.mapNotNull { it.riskPercentage?.takeIf { r -> r.isFinite() && r > 0.0 && r <= 100.0 } }
     val avgRisk = if (risks.isNotEmpty()) risks.average() else null
 
-    val grossWins = wins.sumOf { it.netResult ?: 0.0 }
-    val grossLossesAbs = abs(losses.sumOf { it.netResult ?: 0.0 })
+    val drawdownOutcome =
+      evaluateDrawdownAndEquity(
+        closedTrades = closedTrades,
+        initialEquity = initialEquity,
+        dailySnapshots = dailySnapshots,
+        expectedBaseCurrency = expectedBaseCurrency,
+        timeZone = timeZone,
+      )
+
+    val currencyCheck =
+      checkMonetaryCurrencyConsistency(
+        trades = withValidResult,
+        expectedBaseCurrency = expectedBaseCurrency,
+      )
+    val isCurrencyConsistent =
+      currencyCheck.isConsistent &&
+        !(drawdownOutcome.status == DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY &&
+          drawdownOutcome.currency == null)
+    val currencyWarningMessage =
+      currencyCheck.warningMessage ?: if (!isCurrencyConsistent) drawdownOutcome.statusMessage else null
+
+    val avgWin =
+      if (isCurrencyConsistent && wins.isNotEmpty()) wins.mapNotNull { it.netResult }.average() else null
+    val avgLoss =
+      if (isCurrencyConsistent && losses.isNotEmpty()) losses.mapNotNull { it.netResult }.average() else null
+
+    val grossWins = if (isCurrencyConsistent) wins.sumOf { it.netResult ?: 0.0 } else 0.0
+    val grossLossesAbs = if (isCurrencyConsistent) abs(losses.sumOf { it.netResult ?: 0.0 }) else 0.0
     val profitFactor =
-      if (wins.isNotEmpty() && grossLossesAbs > 1e-9) grossWins / grossLossesAbs else null
+      if (isCurrencyConsistent && wins.isNotEmpty() && grossLossesAbs > 1e-9) {
+        grossWins / grossLossesAbs
+      } else {
+        null
+      }
 
     // Streaks & Cumulative P&L series (finite realized netResult only)
     var curWins = 0
@@ -188,8 +240,10 @@ class AnalyticsEngine {
 
     for (t in withValidResult) {
       val net = t.netResult ?: continue
-      runningPnl += net
-      series.add(runningPnl)
+      if (isCurrencyConsistent) {
+        runningPnl += net
+        series.add(runningPnl)
+      }
       if (net > 0.0) {
         curWins++
         curLosses = 0
@@ -204,26 +258,36 @@ class AnalyticsEngine {
       }
     }
 
-    val drawdownOutcome =
-      evaluateDrawdownAndEquity(
-        closedTrades = closedTrades,
-        initialEquity = initialEquity,
-        dailySnapshots = dailySnapshots,
-        expectedBaseCurrency = expectedBaseCurrency,
-        timeZone = timeZone,
-      )
-
-    val ruleAdherence = (finalized.count { it.ruleAdherence }.toDouble() / finalized.size) * 100.0
+    val evaluatedRulesTrades =
+      finalized.filter { it.resolvedRuleAdherenceStatus() != RuleAdherenceStatus.UNKNOWN }
+    val ruleAdherence =
+      if (evaluatedRulesTrades.isNotEmpty()) {
+        val adheredCount =
+          evaluatedRulesTrades.count { it.resolvedRuleAdherenceStatus() == RuleAdherenceStatus.ADHERED }
+        (adheredCount.toDouble() / evaluatedRulesTrades.size) * 100.0
+      } else {
+        null
+      }
 
     val emotionalBars =
-      withValidResult
-        .groupBy { it.emotionalState.ifBlank { "ثبت‌نشده" } }
-        .map { (emotion, group) ->
-          emotion to group.mapNotNull { it.netResult }.average()
-        }
-        .sortedByDescending { it.second }
+      if (isCurrencyConsistent) {
+        withValidResult
+          .groupBy { it.emotionalState.ifBlank { "ثبت‌نشده" } }
+          .map { (emotion, group) ->
+            emotion to group.mapNotNull { it.netResult }.average()
+          }
+          .sortedByDescending { it.second }
+      } else {
+        emptyList()
+      }
 
-    val correlations = buildCorrelations(finalized, withValidResult, defaultRiskLimitPct)
+    val correlations =
+      buildCorrelations(
+        finalized = finalized,
+        withResult = withValidResult,
+        defaultRiskLimitPct = defaultRiskLimitPct,
+        isMonetaryCurrencyConsistent = isCurrencyConsistent,
+      )
 
     return TradeAnalyticsReport(
       totalTrades = finalized.size,
@@ -241,23 +305,26 @@ class AnalyticsEngine {
       cumulativePnlDrawdownAmount = drawdownOutcome.cumulativePnlDrawdownAmount,
       drawdownDataStatus = drawdownOutcome.status,
       drawdownMethod = drawdownOutcome.method,
-      drawdownCurrency = drawdownOutcome.currency,
+      drawdownCurrency = drawdownOutcome.currency ?: currencyCheck.resolvedCurrency,
       drawdownStatusMessage = drawdownOutcome.statusMessage,
       initialEquityUsed = drawdownOutcome.initialEquityUsed,
       equityCurvePoints = drawdownOutcome.equityCurvePoints,
       maxConsecutiveWins = maxWins,
       maxConsecutiveLosses = maxLosses,
       ruleAdherencePercent = ruleAdherence,
-      totalNetPnl = runningPnl,
+      totalNetPnl = if (isCurrencyConsistent && withValidResult.isNotEmpty()) runningPnl else null,
+      isCurrencyConsistent = isCurrencyConsistent,
+      currencyWarningMessage = currencyWarningMessage,
       cumulativePnlSeries = series,
       emotionalPerformanceBars = emotionalBars,
       correlations = correlations,
       periodDescription = periodLabel,
       insufficientDataMessage =
-        if (withValidResult.size < 3) {
-          "برای تحلیل‌های همبستگی دقیق‌تر حداقل ۳ معامله با نتیجه ثبت‌شده نیاز است (تعداد فعلی: ${withValidResult.size})."
-        } else {
-          null
+        when {
+          !isCurrencyConsistent -> currencyWarningMessage
+          withValidResult.size < 3 ->
+            "برای تحلیل‌های همبستگی دقیق‌تر حداقل ۳ معامله با نتیجه ثبت‌شده نیاز است (تعداد فعلی: ${withValidResult.size})."
+          else -> null
         },
     )
   }
@@ -304,16 +371,22 @@ class AnalyticsEngine {
       )
     }
 
-    // 1. Validate currency homogeneity across all closed trades
-    val distinctCurrencies =
-      closedTrades
-        .mapNotNull { it.baseCurrency.trim().uppercase().takeIf { c -> c.isNotEmpty() } }
-        .distinct()
+    // 1. Validate currency homogeneity and non-blank currency across all closed trades
+    val rawCurrencies = closedTrades.map { it.baseCurrency.trim().uppercase() }
+    val hasBlankCurrency = rawCurrencies.any { it.isEmpty() }
+    val distinctCurrencies = rawCurrencies.filter { it.isNotEmpty() }.distinct()
     val hasCurrencyConflict =
-      distinctCurrencies.size > 1 ||
+      hasBlankCurrency ||
+        distinctCurrencies.size > 1 ||
         (normalizedExpectedCurrency != null && distinctCurrencies.any { it != normalizedExpectedCurrency })
     if (hasCurrencyConflict) {
       val foundList = (distinctCurrencies + listOfNotNull(normalizedExpectedCurrency)).distinct().joinToString(" / ")
+      val message =
+        if (hasBlankCurrency) {
+          "برخی از معاملات بسته‌شده فاقد ارز پایه ثبت‌شده هستند؛ برای جلوگیری از جمع یا درصد گمراه‌کننده، افت سرمایه و افت تجمعی سود و زیان محاسبه نشد."
+        } else {
+          "ارز پایه معاملات در این بازه یکسان نیست ($foundList). برای جلوگیری از جمع یا درصد گمراه‌کننده، افت سرمایه و افت تجمعی سود و زیان محاسبه نشد."
+        }
       return DrawdownEvaluationOutcome(
         maxDrawdownAmount = null,
         maxDrawdownPercent = null,
@@ -321,8 +394,7 @@ class AnalyticsEngine {
         status = DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY,
         method = DrawdownMethod.UNAVAILABLE,
         currency = null,
-        statusMessage =
-          "ارز پایه معاملات در این بازه یکسان نیست ($foundList). برای جلوگیری از جمع یا درصد گمراه‌کننده، افت سرمایه و افت تجمعی سود و زیان محاسبه نشد.",
+        statusMessage = message,
         initialEquityUsed = null,
         equityCurvePoints = emptyList(),
       )
@@ -594,18 +666,59 @@ class AnalyticsEngine {
     return maxDecline
   }
 
+  private data class CurrencyCheckResult(
+    val isConsistent: Boolean,
+    val resolvedCurrency: String?,
+    val warningMessage: String?,
+  )
+
+  private fun checkMonetaryCurrencyConsistency(
+    trades: List<TradeEntity>,
+    expectedBaseCurrency: String?,
+  ): CurrencyCheckResult {
+    val normalizedExpected = expectedBaseCurrency?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+    if (trades.isEmpty()) {
+      return CurrencyCheckResult(isConsistent = true, resolvedCurrency = normalizedExpected, warningMessage = null)
+    }
+    val rawCurrencies = trades.map { it.baseCurrency.trim().uppercase() }
+    val hasBlank = rawCurrencies.any { it.isEmpty() }
+    val distinct = rawCurrencies.filter { it.isNotEmpty() }.distinct()
+    if (hasBlank) {
+      return CurrencyCheckResult(
+        isConsistent = false,
+        resolvedCurrency = null,
+        warningMessage = "برخی معاملات فاقد ارز پایه ثبت‌شده هستند؛ جمع مبالغ و میانگین سود/زیان بین معاملات نامعتبر است.",
+      )
+    }
+    val mismatchExpected = normalizedExpected != null && distinct.any { it != normalizedExpected }
+    if (distinct.size > 1 || mismatchExpected) {
+      val found = (distinct + listOfNotNull(normalizedExpected)).distinct().joinToString(" / ")
+      return CurrencyCheckResult(
+        isConsistent = false,
+        resolvedCurrency = null,
+        warningMessage = "ارز پایه معاملات یا ارز تنظیمات حساب یکسان نیست ($found)؛ برای جلوگیری از خطای تجمیع ارزی، جمع و شبیه‌سازی مبالغ محاسبه نشد.",
+      )
+    }
+    return CurrencyCheckResult(
+      isConsistent = true,
+      resolvedCurrency = distinct.firstOrNull() ?: normalizedExpected,
+      warningMessage = null,
+    )
+  }
+
   private fun buildCorrelations(
     finalized: List<TradeEntity>,
     withResult: List<TradeEntity>,
     defaultRiskLimitPct: Double,
+    isMonetaryCurrencyConsistent: Boolean,
   ): List<BehavioralCorrelationInsight> {
     if (withResult.size < 3) return emptyList()
     val insights = mutableListOf<BehavioralCorrelationInsight>()
 
-    // 1. Rule violations vs performance
-    val adhered = withResult.filter { it.ruleAdherence }
-    val violated = withResult.filter { !it.ruleAdherence }
-    if (adhered.isNotEmpty() && violated.isNotEmpty()) {
+    // 1. Explicit rule adherence vs performance (UNKNOWN excluded, requires homogeneous currency)
+    val adhered = withResult.filter { it.resolvedRuleAdherenceStatus() == RuleAdherenceStatus.ADHERED }
+    val violated = withResult.filter { it.resolvedRuleAdherenceStatus() == RuleAdherenceStatus.VIOLATED }
+    if (isMonetaryCurrencyConsistent && adhered.isNotEmpty() && violated.isNotEmpty()) {
       val adheredAvg = adhered.mapNotNull { it.netResult }.average()
       val violatedAvg = violated.mapNotNull { it.netResult }.average()
       insights.add(
@@ -613,13 +726,17 @@ class AnalyticsEngine {
           title = "پایبندی به قوانین در برابر نتیجه معاملات",
           summary =
             "میانگین نتیجه معاملات منطبق با قوانین (${adhered.size} مورد): ${String.format("%.1f", adheredAvg)} | معاملات دارای نقض قانون (${violated.size} مورد): ${String.format("%.1f", violatedAvg)}.",
-          sampleSize = withResult.size,
+          sampleSize = adhered.size + violated.size,
         )
       )
     }
 
     // 2. High risk vs losses
-    val highRisk = withResult.filter { (it.riskPercentage ?: 0.0) > defaultRiskLimitPct }
+    val highRisk =
+      withResult.filter {
+        val r = it.riskPercentage
+        r != null && r.isFinite() && r > 0.0 && r <= 100.0 && r > defaultRiskLimitPct
+      }
     if (highRisk.size >= 2) {
       val lossRate = (highRisk.count { (it.netResult ?: 0.0) < 0.0 }.toDouble() / highRisk.size) * 100.0
       insights.add(
@@ -636,10 +753,10 @@ class AnalyticsEngine {
     var postLossIncreases = 0
     var postLossOpportunities = 0
     for (i in 0 until finalized.size - 1) {
-      val currNet = finalized[i].netResult ?: continue
+      val currNet = finalized[i].netResult?.takeIf { it.isFinite() } ?: continue
       if (currNet < 0.0) {
-        val r1 = finalized[i].riskPercentage
-        val r2 = finalized[i + 1].riskPercentage
+        val r1 = finalized[i].riskPercentage?.takeIf { it.isFinite() && it > 0.0 && it <= 100.0 }
+        val r2 = finalized[i + 1].riskPercentage?.takeIf { it.isFinite() && it > 0.0 && it <= 100.0 }
         if (r1 != null && r2 != null) {
           postLossOpportunities++
           if (r2 > r1 * 1.15) postLossIncreases++
@@ -659,8 +776,9 @@ class AnalyticsEngine {
 
     // 4. Calm vs distressed emotional states
     val calmStates = setOf("آرام و متمرکز", "خنثی", "منضبط")
-    val calmTrades = withResult.filter { it.emotionalState in calmStates }
-    val nonCalmTrades = withResult.filter { it.emotionalState !in calmStates }
+    val withEmotion = withResult.filter { it.emotionalState.isNotBlank() }
+    val calmTrades = withEmotion.filter { it.emotionalState in calmStates }
+    val nonCalmTrades = withEmotion.filter { it.emotionalState !in calmStates }
     if (calmTrades.isNotEmpty() && nonCalmTrades.isNotEmpty()) {
       val calmWinRate = (calmTrades.count { (it.netResult ?: 0.0) > 0.0 }.toDouble() / calmTrades.size) * 100.0
       val nonCalmWinRate = (nonCalmTrades.count { (it.netResult ?: 0.0) > 0.0 }.toDouble() / nonCalmTrades.size) * 100.0
@@ -669,7 +787,7 @@ class AnalyticsEngine {
           title = "وضعیت هیجانی و نرخ موفقیت",
           summary =
             "نرخ موفقیت در حالت آرام/منضبط (${calmTrades.size} معامله): ${String.format("%.0f", calmWinRate)}٪ در برابر سایر حالات (${nonCalmTrades.size} معامله): ${String.format("%.0f", nonCalmWinRate)}٪.",
-          sampleSize = withResult.size,
+          sampleSize = withEmotion.size,
         )
       )
     }
@@ -677,8 +795,28 @@ class AnalyticsEngine {
     return insights
   }
 
-  fun simulateRespectStopLoss(trades: List<TradeEntity>): WhatIfReport {
+  fun simulateRespectStopLoss(
+    trades: List<TradeEntity>,
+    expectedBaseCurrency: String? = null,
+  ): WhatIfReport {
+    val scenarioTitle = "اگر به حد ضرر اولیه پایبند می‌ماندم"
     val withResult = trades.filter { !it.isDraft && it.netResult != null && it.netResult.isFinite() }
+    val currencyCheck = checkMonetaryCurrencyConsistency(withResult, expectedBaseCurrency)
+    if (!currencyCheck.isConsistent || withResult.isEmpty()) {
+      val reason =
+        currencyCheck.warningMessage ?: "معامله نهایی‌شده‌ای با نتیجه معتبر برای این شبیه‌سازی وجود ندارد."
+      return WhatIfReport(
+        actualNetPnl = null,
+        hypotheticalNetPnl = null,
+        difference = null,
+        affectedTradesCount = 0,
+        scenarioTitle = scenarioTitle,
+        explanation = reason,
+        isCalculable = false,
+        unavailableReason = reason,
+      )
+    }
+
     var actual = 0.0
     var simulated = 0.0
     var affected = 0
@@ -686,11 +824,12 @@ class AnalyticsEngine {
     for (t in withResult) {
       val net = t.netResult ?: continue
       actual += net
-      val entry = t.entryPrice
-      val stop = t.stopLoss
-      val size = t.positionSize
-      if (net < 0.0 && entry != null && stop != null && size != null && size > 0.0) {
-        val plannedMaxLoss = abs(entry - stop) * size + t.fees
+      val entry = t.entryPrice?.takeIf { it.isFinite() && it > 0.0 }
+      val stop = t.stopLoss?.takeIf { it.isFinite() && it > 0.0 }
+      val size = t.positionSize?.takeIf { it.isFinite() && it > 0.0 }
+      val fees = t.fees.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+      if (net < 0.0 && entry != null && stop != null && size != null) {
+        val plannedMaxLoss = abs(entry - stop) * size + fees
         if (abs(net) > plannedMaxLoss * 1.05 && plannedMaxLoss > 0.0) {
           simulated -= plannedMaxLoss
           affected++
@@ -707,14 +846,50 @@ class AnalyticsEngine {
       hypotheticalNetPnl = simulated,
       difference = simulated - actual,
       affectedTradesCount = affected,
-      scenarioTitle = "اگر به حد ضرر اولیه پایبند می‌ماندم",
+      scenarioTitle = scenarioTitle,
       explanation =
         "در این شبیه‌سازی فرضی، زیان معاملاتی که بیش از حد ضرر ثبت‌شده اولیه بسته شده‌اند به زیان برنامه‌ریزی‌شده اولیه محدود می‌شوند ($affected معامله متأثر).",
+      isCalculable = true,
     )
   }
 
-  fun simulateCapRiskToLimit(trades: List<TradeEntity>, targetRiskPct: Double): WhatIfReport {
+  fun simulateCapRiskToLimit(
+    trades: List<TradeEntity>,
+    targetRiskPct: Double,
+    expectedBaseCurrency: String? = null,
+  ): WhatIfReport {
+    val scenarioTitle = "اگر حجم/ریسک را به سقف ${targetRiskPct}٪ محدود می‌کردم"
+    if (!targetRiskPct.isFinite() || targetRiskPct <= 0.0 || targetRiskPct > 100.0) {
+      val reason = "سقف ریسک هدف نامعتبر است."
+      return WhatIfReport(
+        actualNetPnl = null,
+        hypotheticalNetPnl = null,
+        difference = null,
+        affectedTradesCount = 0,
+        scenarioTitle = scenarioTitle,
+        explanation = reason,
+        isCalculable = false,
+        unavailableReason = reason,
+      )
+    }
+
     val withResult = trades.filter { !it.isDraft && it.netResult != null && it.netResult.isFinite() }
+    val currencyCheck = checkMonetaryCurrencyConsistency(withResult, expectedBaseCurrency)
+    if (!currencyCheck.isConsistent || withResult.isEmpty()) {
+      val reason =
+        currencyCheck.warningMessage ?: "معامله نهایی‌شده‌ای با نتیجه معتبر برای این شبیه‌سازی وجود ندارد."
+      return WhatIfReport(
+        actualNetPnl = null,
+        hypotheticalNetPnl = null,
+        difference = null,
+        affectedTradesCount = 0,
+        scenarioTitle = scenarioTitle,
+        explanation = reason,
+        isCalculable = false,
+        unavailableReason = reason,
+      )
+    }
+
     var actual = 0.0
     var simulated = 0.0
     var affected = 0
@@ -722,8 +897,8 @@ class AnalyticsEngine {
     for (t in withResult) {
       val net = t.netResult ?: continue
       actual += net
-      val risk = t.riskPercentage
-      if (risk != null && risk > targetRiskPct && risk > 0.0) {
+      val risk = t.riskPercentage?.takeIf { it.isFinite() && it > 0.0 && it <= 100.0 }
+      if (risk != null && risk > targetRiskPct) {
         val scale = targetRiskPct / risk
         simulated += net * scale
         affected++
@@ -737,19 +912,55 @@ class AnalyticsEngine {
       hypotheticalNetPnl = simulated,
       difference = simulated - actual,
       affectedTradesCount = affected,
-      scenarioTitle = "اگر حجم/ریسک را به سقف ${targetRiskPct}٪ محدود می‌کردم",
+      scenarioTitle = scenarioTitle,
       explanation =
         "نتیجه معاملاتی که درصد ریسک آن‌ها از ${targetRiskPct}٪ بیشتر بوده به‌صورت خطی متناسب با سقف ریسک مقیاس‌بندی شده‌اند ($affected معامله متأثر).",
+      isCalculable = true,
     )
   }
 
-  fun simulateRespectDailyMaxTrades(trades: List<TradeEntity>, maxDailyTrades: Int): WhatIfReport {
+  fun simulateRespectDailyMaxTrades(
+    trades: List<TradeEntity>,
+    maxDailyTrades: Int,
+    expectedBaseCurrency: String? = null,
+    timeZone: TimeZone = TimeZone.getDefault(),
+  ): WhatIfReport {
+    val scenarioTitle = "اگر به سقف $maxDailyTrades معامله روزانه پایبند می‌ماندم"
+    if (maxDailyTrades <= 0) {
+      val reason = "سقف تعداد معاملات روزانه باید بزرگ‌تر از صفر باشد."
+      return WhatIfReport(
+        actualNetPnl = null,
+        hypotheticalNetPnl = null,
+        difference = null,
+        affectedTradesCount = 0,
+        scenarioTitle = scenarioTitle,
+        explanation = reason,
+        isCalculable = false,
+        unavailableReason = reason,
+      )
+    }
+
     val withResult =
       trades
         .filter { !it.isDraft && it.netResult != null && it.netResult.isFinite() }
-        .sortedBy { it.exitDate ?: it.entryDate }
+        .sortedWith(compareBy<TradeEntity>({ it.entryDate }, { it.createdAt }, { it.id }))
+    val currencyCheck = checkMonetaryCurrencyConsistency(withResult, expectedBaseCurrency)
+    if (!currencyCheck.isConsistent || withResult.isEmpty()) {
+      val reason =
+        currencyCheck.warningMessage ?: "معامله نهایی‌شده‌ای با نتیجه معتبر برای این شبیه‌سازی وجود ندارد."
+      return WhatIfReport(
+        actualNetPnl = null,
+        hypotheticalNetPnl = null,
+        difference = null,
+        affectedTradesCount = 0,
+        scenarioTitle = scenarioTitle,
+        explanation = reason,
+        isCalculable = false,
+        unavailableReason = reason,
+      )
+    }
+
     val dayCounts = mutableMapOf<String, Int>()
-    val cal = java.util.Calendar.getInstance()
     var actual = 0.0
     var simulated = 0.0
     var skipped = 0
@@ -757,8 +968,7 @@ class AnalyticsEngine {
     for (t in withResult) {
       val net = t.netResult ?: continue
       actual += net
-      cal.timeInMillis = t.exitDate ?: t.entryDate
-      val key = "${cal.get(java.util.Calendar.YEAR)}-${cal.get(java.util.Calendar.DAY_OF_YEAR)}"
+      val key = PersianUtils.formatLocalDateKey(t.entryDate, timeZone)
       val currentCount = (dayCounts[key] ?: 0) + 1
       dayCounts[key] = currentCount
       if (currentCount <= maxDailyTrades) {
@@ -773,9 +983,10 @@ class AnalyticsEngine {
       hypotheticalNetPnl = simulated,
       difference = simulated - actual,
       affectedTradesCount = skipped,
-      scenarioTitle = "اگر به سقف $maxDailyTrades معامله روزانه پایبند می‌ماندم",
+      scenarioTitle = scenarioTitle,
       explanation =
-        "معاملات مازاد بر سقف روزانه ($skipped معامله) از محاسبه فرضی حذف شده‌اند.",
+        "معاملات مازاد بر سقف روزانه (بر اساس تاریخ ورود محلی، $skipped معامله) از محاسبه فرضی حذف شده‌اند.",
+      isCalculable = true,
     )
   }
 }

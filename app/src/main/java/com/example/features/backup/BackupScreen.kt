@@ -230,10 +230,22 @@ fun BackupScreen(
       onConfirm = {
         val payload = valRes.payload ?: return@ConfirmActionDialog
         scope.launch {
-          container.repository.restoreFromPayload(payload)
-          pendingValidation = null
-          refreshStats()
-          statusMessage = "بازیابی داده‌ها و تصاویر پیوست با موفقیت انجام شد."
+          runCatching { container.repository.restoreFromPayload(payload) }
+            .onSuccess { outcome ->
+              pendingValidation = null
+              refreshStats()
+              errorMessage = null
+              statusMessage =
+                if (outcome.skippedAttachmentsCount > 0) {
+                  "بازیابی داده‌ها انجام شد (${outcome.skippedAttachmentsCount} تصویر فاقد داده معتبر یا بیش از حد مجاز نادیده گرفته شد)."
+                } else {
+                  "بازیابی داده‌ها و تصاویر پیوست با موفقیت انجام شد."
+                }
+            }
+            .onFailure { err ->
+              pendingValidation = null
+              errorMessage = "بازیابی ناموفق بود و داده‌های فعلی حفظ شدند: ${err.localizedMessage ?: "خطای ناشناخته"}"
+            }
         }
       },
       onDismiss = { pendingValidation = null },

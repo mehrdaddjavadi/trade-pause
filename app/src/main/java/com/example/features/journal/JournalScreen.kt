@@ -200,14 +200,23 @@ fun JournalScreen(
                   Text(
                     text =
                       if (trade.isDraft) "پیش‌نویس"
-                      else trade.netResult?.let { PersianUtils.formatMoney(it, currency, 2, numeralStyle, signed = true) } ?: "باز",
+                      else trade.netResult?.let {
+                        PersianUtils.formatMoney(it, trade.baseCurrency.ifBlank { currency }, 2, numeralStyle, signed = true)
+                      } ?: "باز",
                     style = MaterialTheme.typography.titleSmall,
                     color = pnlColor,
                   )
-                  StatusBadge(
-                    text = if (trade.ruleAdherence) "منطبق با قانون" else "نقض قانون",
-                    color = if (trade.ruleAdherence) TradePauseTheme.colors.success else TradePauseTheme.colors.danger,
-                  )
+                  val adherenceStatus = trade.resolvedRuleAdherenceStatus()
+                  val (adherenceText, adherenceColor) =
+                    when {
+                      trade.isDraft -> "پیش‌نویس" to TradePauseTheme.colors.warning
+                      adherenceStatus == com.example.data.entities.RuleAdherenceStatus.ADHERED ->
+                        adherenceStatus.labelFa to TradePauseTheme.colors.success
+                      adherenceStatus == com.example.data.entities.RuleAdherenceStatus.VIOLATED ->
+                        adherenceStatus.labelFa to TradePauseTheme.colors.danger
+                      else -> adherenceStatus.labelFa to TradePauseTheme.colors.secondaryText
+                    }
+                  StatusBadge(text = adherenceText, color = adherenceColor)
                 }
               }
             }

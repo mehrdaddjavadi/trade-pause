@@ -232,6 +232,31 @@ private fun RuleEditorDialog(
   var valueStr by remember { mutableStateOf(initial?.ruleValue?.toString() ?: "") }
   var priorityStr by remember { mutableStateOf((initial?.priority ?: 1).toString()) }
 
+  val requiresNumericValue =
+    ruleType in setOf("MAX_RISK_PCT", "MAX_DAILY_LOSS_PCT", "MAX_DAILY_TRADES", "MIN_RR", "MAX_CONSECUTIVE_LOSSES")
+  val parsedValue = PersianUtils.parseLocalizedDouble(valueStr)
+  val valueError: String? =
+    when {
+      ruleType == "REQUIRE_STOP_LOSS" -> null
+      valueStr.isBlank() -> if (requiresNumericValue) "مقدار عددی برای این نوع قانون الزامی است." else null
+      parsedValue == null || !parsedValue.isFinite() -> "عدد معتبر وارد کنید."
+      ruleType in setOf("MAX_RISK_PCT", "MAX_DAILY_LOSS_PCT") && (parsedValue <= 0.0 || parsedValue > 100.0) ->
+        "درصد باید بزرگ‌تر از ۰ و حداکثر ۱۰۰ باشد."
+      ruleType in setOf("MAX_DAILY_TRADES", "MAX_CONSECUTIVE_LOSSES") &&
+        (parsedValue < 1.0 || PersianUtils.parseLocalizedInt(valueStr) == null) ->
+        "عدد صحیح ۱ یا بیشتر وارد کنید."
+      parsedValue <= 0.0 -> "مقدار باید بزرگ‌تر از صفر باشد."
+      else -> null
+    }
+
+  val parsedPriority = PersianUtils.parseLocalizedInt(priorityStr)
+  val priorityError: String? =
+    when {
+      priorityStr.isBlank() -> "اولویت الزامی است."
+      parsedPriority == null || parsedPriority !in 1..99 -> "عدد صحیح بین ۱ تا ۹۹ وارد کنید."
+      else -> null
+    }
+
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = TradePauseTheme.colors.cardSurface,
@@ -254,7 +279,9 @@ private fun RuleEditorDialog(
           OutlinedTextField(
             value = valueStr,
             onValueChange = { valueStr = it },
-            label = { Text("مقدار عددی آستانه (در صورت نیاز)") },
+            label = { Text(if (requiresNumericValue) "مقدار عددی آستانه *" else "مقدار عددی آستانه (اختیاری)") },
+            isError = valueError != null,
+            supportingText = valueError?.let { err -> { Text(err) } },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -263,7 +290,9 @@ private fun RuleEditorDialog(
         OutlinedTextField(
           value = priorityStr,
           onValueChange = { priorityStr = it },
-          label = { Text("اولویت (۱ = بالاترین)") },
+          label = { Text("اولویت (۱ تا ۹۹)") },
+          isError = priorityError != null,
+          supportingText = priorityError?.let { err -> { Text(err) } },
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
           singleLine = true,
           modifier = Modifier.fillMaxWidth(),
@@ -287,16 +316,16 @@ private fun RuleEditorDialog(
               name = name.trim(),
               description = description.trim(),
               ruleType = ruleType,
-              ruleValue = PersianUtils.parseLocalizedDouble(valueStr),
+              ruleValue = if (ruleType == "REQUIRE_STOP_LOSS" || valueStr.isBlank()) null else parsedValue,
               enabled = initial?.enabled ?: true,
-              priority = (PersianUtils.parseLocalizedInt(priorityStr) ?: 1).coerceIn(1, 99),
+              priority = parsedPriority!!,
               version = initial?.version ?: 1,
               createdAt = initial?.createdAt ?: now,
               updatedAt = now,
             )
           onSave(entity, initial != null)
         },
-        enabled = name.isNotBlank(),
+        enabled = name.isNotBlank() && valueError == null && priorityError == null,
       ) {
         Text("ذخیره")
       }

@@ -249,6 +249,7 @@ class AdditionalContentIntegrationTest {
           TradePauseDatabase.MIGRATION_2_3,
           TradePauseDatabase.MIGRATION_3_4,
           TradePauseDatabase.MIGRATION_4_5,
+          TradePauseDatabase.MIGRATION_5_6,
         )
         .allowMainThreadQueries()
         .build()
@@ -300,7 +301,7 @@ class AdditionalContentIntegrationTest {
         learningProgress = emptyList(),
         bookmarks = emptyList(),
         activities = emptyList(),
-      ).replace("\"backupSchemaVersion\": 2", "\"backupSchemaVersion\": 1")
+      ).replace("\"backupSchemaVersion\": ${BackupManager.CURRENT_BACKUP_SCHEMA_VERSION}", "\"backupSchemaVersion\": 1")
     val legacyValidation = bm.validateBackupJson(legacyV1Json)
     assertTrue(legacyValidation.isValid)
     assertTrue(legacyValidation.payload!!.checklistRuns.isEmpty())

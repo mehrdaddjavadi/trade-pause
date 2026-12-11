@@ -256,6 +256,7 @@ class ExampleRobolectricTest {
           TradePauseDatabase.MIGRATION_2_3,
           TradePauseDatabase.MIGRATION_3_4,
           TradePauseDatabase.MIGRATION_4_5,
+          TradePauseDatabase.MIGRATION_5_6,
         )
         .allowMainThreadQueries()
         .build()
@@ -328,6 +329,7 @@ class ExampleRobolectricTest {
           TradePauseDatabase.MIGRATION_2_3,
           TradePauseDatabase.MIGRATION_3_4,
           TradePauseDatabase.MIGRATION_4_5,
+          TradePauseDatabase.MIGRATION_5_6,
         )
         .allowMainThreadQueries()
         .build()

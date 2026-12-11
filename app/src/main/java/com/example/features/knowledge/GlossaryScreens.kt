@@ -245,7 +245,7 @@ fun GlossaryDetailScreen(
     if (entry == null) {
       Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
         EmptyStateView(
-          icon = Icons.Outlined.MenuBook,
+          icon = Icons.AutoMirrored.Outlined.MenuBook,
           title = "اصطلاح مورد نظر یافت نشد",
           description = "شناسه واژه در واژه‌نامه آفلاین موجود نیست.",
           actionLabel = "بازگشت",

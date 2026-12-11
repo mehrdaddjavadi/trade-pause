@@ -6,6 +6,7 @@ import com.example.core.content.ScoringBand
 import com.example.data.entities.AssessmentAnswerEntity
 import com.example.data.entities.BehavioralAssessmentEntity
 import com.example.data.entities.BehavioralIndicatorEntity
+import com.example.data.entities.RuleAdherenceStatus
 import com.example.data.entities.StopLossStatus
 import com.example.data.entities.TradeEntity
 import kotlin.math.roundToInt
@@ -68,6 +69,10 @@ data class DisciplineScoreSummary(
   val noStopLossTrades: Int = 0,
   val stopLossDataCoveragePercent: Double = 0.0,
   val stopLossCompliancePercent: Double? = null,
+  val evaluatedRuleTrades: Int = 0,
+  val unknownRuleTrades: Int = 0,
+  val adheredRuleTrades: Int = 0,
+  val violatedRuleTrades: Int = 0,
   val dataCoverageMessage: String = "",
   val improvingFactors: List<String>,
   val reducingFactors: List<String>,
@@ -318,9 +323,24 @@ class ScoringEngine(private val contentRepository: ContentRepository? = null) {
         ObservedDimensionOutcome(score, evaluatableTradeCount, note)
       }
       BehavioralDimension.STRATEGY_ADHERENCE -> {
-        val adhered = finalizedTrades.count { it.ruleAdherence }
-        val score = ((adhered.toDouble() / finalizedTrades.size) * 100.0).roundToInt().coerceIn(0, 100)
-        ObservedDimensionOutcome(score, finalizedTrades.size)
+        val evaluated =
+          finalizedTrades.filter { it.resolvedRuleAdherenceStatus() != RuleAdherenceStatus.UNKNOWN }
+        if (evaluated.isEmpty()) {
+          ObservedDimensionOutcome(
+            score = null,
+            evidenceCount = 0,
+            detailNote = "پایبندی به قوانین برای معاملات ثبت‌شده نامشخص است",
+          )
+        } else {
+          val adhered =
+            evaluated.count { it.resolvedRuleAdherenceStatus() == RuleAdherenceStatus.ADHERED }
+          val score = ((adhered.toDouble() / evaluated.size) * 100.0).roundToInt().coerceIn(0, 100)
+          ObservedDimensionOutcome(
+            score = score,
+            evidenceCount = evaluated.size,
+            detailNote = "ارزیابی‌شده: ${evaluated.size}/${finalizedTrades.size}",
+          )
+        }
       }
       BehavioralDimension.EMOTIONAL_CONTROL -> {
         val withEmotion = finalizedTrades.filter { it.emotionalState.isNotBlank() }
@@ -335,30 +355,47 @@ class ScoringEngine(private val contentRepository: ContentRepository? = null) {
       }
       BehavioralDimension.LOSS_RESPONSE -> {
         val sorted = finalizedTrades.sortedBy { it.exitDate ?: it.entryDate }
-        var lossCount = 0
+        var evaluatedTransitions = 0
+        var skippedUnknownTransitions = 0
         var disciplinedAfterLoss = 0
         for (i in 0 until sorted.size - 1) {
-          val net = sorted[i].netResult ?: continue
+          val net = sorted[i].netResult?.takeIf { it.isFinite() } ?: continue
           if (net < 0.0) {
-            lossCount++
             val next = sorted[i + 1]
             val prevRisk = sorted[i].riskPercentage?.takeIf { it.isFinite() && it > 0.0 && it <= 100.0 }
             val nextRisk = next.riskPercentage?.takeIf { it.isFinite() && it > 0.0 && it <= 100.0 }
-            val riskControlled =
-              if (prevRisk != null && nextRisk != null) {
-                nextRisk <= prevRisk * 1.25
-              } else {
-                true
-              }
-            if (next.ruleAdherence && riskControlled) {
+            val nextAdherence = next.resolvedRuleAdherenceStatus()
+            if (prevRisk == null || nextRisk == null || nextAdherence == RuleAdherenceStatus.UNKNOWN) {
+              skippedUnknownTransitions++
+              continue
+            }
+            evaluatedTransitions++
+            val riskControlled = nextRisk <= prevRisk * 1.25
+            if (nextAdherence == RuleAdherenceStatus.ADHERED && riskControlled) {
               disciplinedAfterLoss++
             }
           }
         }
-        if (lossCount == 0) ObservedDimensionOutcome(null, 0)
-        else {
-          val score = ((disciplinedAfterLoss.toDouble() / lossCount) * 100.0).roundToInt().coerceIn(0, 100)
-          ObservedDimensionOutcome(score, lossCount)
+        if (evaluatedTransitions == 0) {
+          val note =
+            if (skippedUnknownTransitions > 0) {
+              "$skippedUnknownTransitions واکنش پس از ضرر به‌دلیل نبود ریسک یا وضعیت قانون معتبر نامشخص ماند"
+            } else {
+              ""
+            }
+          ObservedDimensionOutcome(null, 0, note)
+        } else {
+          val score =
+            ((disciplinedAfterLoss.toDouble() / evaluatedTransitions) * 100.0)
+              .roundToInt()
+              .coerceIn(0, 100)
+          val note =
+            if (skippedUnknownTransitions > 0) {
+              "$skippedUnknownTransitions مورد با داده ناقص از محاسبه حذف شد"
+            } else {
+              ""
+            }
+          ObservedDimensionOutcome(score, evaluatedTransitions, note)
         }
       }
       BehavioralDimension.DECISION_CONSISTENCY -> {
@@ -396,10 +433,18 @@ class ScoringEngine(private val contentRepository: ContentRepository? = null) {
         null
       }
 
+    val evaluatedRuleTradesList =
+      finalizedTrades.filter { it.resolvedRuleAdherenceStatus() != RuleAdherenceStatus.UNKNOWN }
+    val adheredRuleTrades =
+      evaluatedRuleTradesList.count { it.resolvedRuleAdherenceStatus() == RuleAdherenceStatus.ADHERED }
+    val violatedRuleTrades = evaluatedRuleTradesList.size - adheredRuleTrades
+    val unknownRuleTrades = finalizedTrades.size - evaluatedRuleTradesList.size
+
     val ruleAdherenceSubscore =
-      if (finalizedTrades.isNotEmpty()) {
-        val adhered = finalizedTrades.count { it.ruleAdherence }
-        ((adhered.toDouble() / finalizedTrades.size) * 100.0).roundToInt().coerceIn(0, 100)
+      if (evaluatedRuleTradesList.isNotEmpty()) {
+        ((adheredRuleTrades.toDouble() / evaluatedRuleTradesList.size) * 100.0)
+          .roundToInt()
+          .coerceIn(0, 100)
       } else {
         null
       }
@@ -449,6 +494,10 @@ class ScoringEngine(private val contentRepository: ContentRepository? = null) {
         noStopLossTrades = coverage.noStopLossTrades,
         stopLossDataCoveragePercent = coverage.stopLossDataCoveragePercent,
         stopLossCompliancePercent = coverage.stopLossCompliancePercent,
+        evaluatedRuleTrades = evaluatedRuleTradesList.size,
+        unknownRuleTrades = unknownRuleTrades,
+        adheredRuleTrades = adheredRuleTrades,
+        violatedRuleTrades = violatedRuleTrades,
         dataCoverageMessage = coverage.dataCoverageMessage,
         improvingFactors = listOf("تکمیل اولین آزمون رفتاری در بخش ذهنیت", "ثبت حداقل ۳ معامله در ژورنال"),
         reducingFactors = emptyList(),
@@ -514,6 +563,10 @@ class ScoringEngine(private val contentRepository: ContentRepository? = null) {
       noStopLossTrades = coverage.noStopLossTrades,
       stopLossDataCoveragePercent = coverage.stopLossDataCoveragePercent,
       stopLossCompliancePercent = coverage.stopLossCompliancePercent,
+      evaluatedRuleTrades = evaluatedRuleTradesList.size,
+      unknownRuleTrades = unknownRuleTrades,
+      adheredRuleTrades = adheredRuleTrades,
+      violatedRuleTrades = violatedRuleTrades,
       dataCoverageMessage = coverage.dataCoverageMessage,
       improvingFactors = improving,
       reducingFactors = reducing,

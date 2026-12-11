@@ -12,30 +12,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.PauseCircle
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,14 +47,17 @@ import com.example.core.localization.CalendarPreference
 import com.example.core.localization.NumeralStyle
 import com.example.core.localization.PersianUtils
 import com.example.data.entities.TradePlanEntity
+import com.example.data.entities.TradingRuleEntity
+import com.example.domain.engines.ChecklistResponse
 import com.example.domain.engines.PreTradeChecklistInput
 import com.example.domain.engines.ReadinessStatus
 import com.example.domain.engines.StartingEquityStatus
-import com.example.ui.components.MetricTile
+import com.example.domain.engines.TradeDirection
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.TradePauseCard
 import com.example.ui.components.TradePauseTopBar
 import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -101,7 +95,6 @@ fun TradeGuardScreen(
   var equityInputError by remember(selectedDateKey) { mutableStateOf<String?>(null) }
   var equityConfirmMessage by remember(selectedDateKey) { mutableStateOf<String?>(null) }
 
-  // Prefill from confirmed snapshot, or defaultBalance as an unconfirmed suggestion (never auto-confirmed)
   LaunchedEffect(selectedDateKey, activeSnapshot, prefs?.defaultBalance) {
     if (activeSnapshot != null) {
       startingEquityInputStr = activeSnapshot.startingEquity.toString()
@@ -110,15 +103,15 @@ fun TradeGuardScreen(
     }
   }
 
-  // Checklist states
-  var chasingRecentMove by remember { mutableStateOf(false) }
-  var recoveringPreviousLoss by remember { mutableStateOf(false) }
-  var hasDefinedStopLoss by remember { mutableStateOf(true) }
-  var sizeMatchesCapital by remember { mutableStateOf(true) }
-  var checkedOpposingEvidence by remember { mutableStateOf(true) }
-  var alignsWithStrategy by remember { mutableStateOf(true) }
-  var calmEmotionalState by remember { mutableStateOf(true) }
-  var outsideDailyPlan by remember { mutableStateOf(false) }
+  // All pre-trade checklist items start explicitly UNKNOWN until the trader confirms each one
+  var chasingRecentMove by remember { mutableStateOf(ChecklistResponse.UNKNOWN) }
+  var recoveringPreviousLoss by remember { mutableStateOf(ChecklistResponse.UNKNOWN) }
+  var hasDefinedStopLoss by remember { mutableStateOf(ChecklistResponse.UNKNOWN) }
+  var sizeMatchesCapital by remember { mutableStateOf(ChecklistResponse.UNKNOWN) }
+  var checkedOpposingEvidence by remember { mutableStateOf(ChecklistResponse.UNKNOWN) }
+  var alignsWithStrategy by remember { mutableStateOf(ChecklistResponse.UNKNOWN) }
+  var calmEmotionalState by remember { mutableStateOf(ChecklistResponse.UNKNOWN) }
+  var outsideDailyPlan by remember { mutableStateOf(ChecklistResponse.UNKNOWN) }
 
   // Devil's Advocate
   var whySucceed by remember { mutableStateOf("") }
@@ -138,18 +131,47 @@ fun TradeGuardScreen(
   var positionSizeStr by remember { mutableStateOf("") }
   var riskPctStr by remember { mutableStateOf((prefs?.defaultRiskPercent ?: 1.0).toString()) }
   var expectedDuration by remember { mutableStateOf("") }
-  var behavioralCondition by remember { mutableStateOf("آرام و متمرکز") }
+  val behavioralCondition = "آرام و متمرکز"
   var hypothesis by remember { mutableStateOf("") }
   var savedMessage by remember { mutableStateOf<String?>(null) }
+  var contractValidationError by remember { mutableStateOf<String?>(null) }
 
-  val entryPrice = PersianUtils.parseLocalizedDouble(entryPriceStr)
-  val stopPrice = PersianUtils.parseLocalizedDouble(stopLossStr)
-  val targetPrice = PersianUtils.parseLocalizedDouble(targetPriceStr)
-  val riskPct = PersianUtils.parseLocalizedDouble(riskPctStr)
+  val entryPrice = parseStrictPositiveInput(entryPriceStr)
+  val stopPrice = parseStrictPositiveInput(stopLossStr)
+  val targetPrice = parseStrictPositiveInput(targetPriceStr)
+  val positionSize = parseStrictPositiveInput(positionSizeStr)
+  val riskPct = parseStrictRiskInput(riskPctStr)
+
+  val entryInvalid = entryPriceStr.isNotBlank() && entryPrice == null
+  val stopSyntaxInvalid = stopLossStr.isNotBlank() && stopPrice == null
+  val targetSyntaxInvalid = targetPriceStr.isNotBlank() && targetPrice == null
+  val sizeInvalid = positionSizeStr.isNotBlank() && positionSize == null
+  val riskInvalid = riskPctStr.isNotBlank() && riskPct == null
+
+  val stopDirectionInvalid =
+    entryPrice != null &&
+      stopPrice != null &&
+      if (direction == "LONG") stopPrice >= entryPrice else stopPrice <= entryPrice
+
+  val targetDirectionInvalid =
+    entryPrice != null &&
+      targetPrice != null &&
+      if (direction == "LONG") targetPrice <= entryPrice else targetPrice >= entryPrice
+
+  val hasAnyContractNumericError =
+    entryInvalid ||
+      stopSyntaxInvalid ||
+      stopDirectionInvalid ||
+      targetSyntaxInvalid ||
+      targetDirectionInvalid ||
+      sizeInvalid ||
+      riskInvalid
+
+  val tradeDirection = if (direction == "SHORT") TradeDirection.SHORT else TradeDirection.LONG
 
   val computedRR =
-    remember(entryPrice, stopPrice, targetPrice, direction) {
-      if (entryPrice != null && stopPrice != null && targetPrice != null) {
+    remember(entryPrice, stopPrice, targetPrice, direction, stopDirectionInvalid) {
+      if (entryPrice != null && stopPrice != null && targetPrice != null && !stopDirectionInvalid) {
         val risk = abs(entryPrice - stopPrice)
         val reward = if (direction == "LONG") targetPrice - entryPrice else entryPrice - targetPrice
         if (risk > 1e-9 && reward > 0.0) reward / risk else null
@@ -160,10 +182,30 @@ fun TradeGuardScreen(
 
   val evaluation =
     remember(
-      chasingRecentMove, recoveringPreviousLoss, hasDefinedStopLoss, sizeMatchesCapital,
-      checkedOpposingEvidence, alignsWithStrategy, calmEmotionalState, outsideDailyPlan,
-      riskPct, computedRR, whySucceed, whyFail, opposingEvidence, invalidationCriteria,
-      worstOutcome, rules, trades, activeSnapshot, selectedDateKey, baseCurrency,
+      chasingRecentMove,
+      recoveringPreviousLoss,
+      hasDefinedStopLoss,
+      sizeMatchesCapital,
+      checkedOpposingEvidence,
+      alignsWithStrategy,
+      calmEmotionalState,
+      outsideDailyPlan,
+      tradeDirection,
+      entryPrice,
+      stopPrice,
+      targetPrice,
+      riskPct,
+      computedRR,
+      whySucceed,
+      whyFail,
+      opposingEvidence,
+      invalidationCriteria,
+      worstOutcome,
+      rules,
+      trades,
+      activeSnapshot,
+      selectedDateKey,
+      baseCurrency,
     ) {
       container.ruleEvaluationEngine.evaluatePreTrade(
         input =
@@ -176,6 +218,10 @@ fun TradeGuardScreen(
             alignsWithStrategy = alignsWithStrategy,
             calmEmotionalState = calmEmotionalState,
             outsideDailyPlan = outsideDailyPlan,
+            direction = tradeDirection,
+            entryPrice = entryPrice,
+            stopLossPrice = stopPrice,
+            targetPrice = targetPrice,
             plannedRiskPercent = riskPct,
             plannedRR = computedRR,
             whySucceed = whySucceed,
@@ -189,7 +235,8 @@ fun TradeGuardScreen(
         dayStartEquity = activeSnapshot?.startingEquity,
         isStartingEquityConfirmed = activeSnapshot?.isConfirmed == true,
         targetDateKey = selectedDateKey,
-        baseCurrency = activeSnapshot?.baseCurrency ?: baseCurrency,
+        baseCurrency = baseCurrency,
+        snapshotBaseCurrency = activeSnapshot?.baseCurrency,
       )
     }
 
@@ -219,6 +266,58 @@ fun TradeGuardScreen(
       StartingEquityStatus.INVALID -> "نامعتبر"
     }
 
+  fun persistPlan(andCreateTrade: Boolean) {
+    if (hasAnyContractNumericError) {
+      contractValidationError =
+        "لطفاً خطاهای عددی یا جهت حد ضرر/حد سود در قرارداد را پیش از ذخیره اصلاح کنید."
+      savedMessage = null
+      return
+    }
+    contractValidationError = null
+    scope.launch {
+      val plan =
+        buildPlanEntity(
+          symbol = symbol.ifBlank { "بدون نماد" },
+          market = market,
+          direction = direction,
+          hypothesis = hypothesis,
+          whySucceed = whySucceed,
+          whyFail = whyFail,
+          opposingEvidence = opposingEvidence,
+          invalidationCriteria = invalidationCriteria,
+          worstOutcome = worstOutcome,
+          entry = entryPrice,
+          stop = stopPrice,
+          target = targetPrice,
+          riskPct = riskPct,
+          size = positionSize,
+          strategy = strategy,
+          duration = expectedDuration,
+          behavioralCondition = behavioralCondition,
+          readiness = evaluation.status.labelFa,
+          reasons = evaluation.reasons.joinToString("\n"),
+          checklistResponses =
+            mapOf(
+              "chasingRecentMove" to chasingRecentMove.name,
+              "recoveringPreviousLoss" to recoveringPreviousLoss.name,
+              "hasDefinedStopLoss" to hasDefinedStopLoss.name,
+              "sizeMatchesCapital" to sizeMatchesCapital.name,
+              "checkedOpposingEvidence" to checkedOpposingEvidence.name,
+              "alignsWithStrategy" to alignsWithStrategy.name,
+              "calmEmotionalState" to calmEmotionalState.name,
+              "outsideDailyPlan" to outsideDailyPlan.name,
+            ),
+          rules = rules,
+        )
+      container.repository.saveStandaloneTradePlan(plan)
+      if (andCreateTrade) {
+        onCreateTradeFromPlan(plan.id)
+      } else {
+        savedMessage = "قرارداد معاملاتی با موفقیت ذخیره شد."
+      }
+    }
+  }
+
   Scaffold(
     topBar = {
       TradePauseTopBar(
@@ -237,7 +336,6 @@ fun TradeGuardScreen(
           .padding(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      // Sub-module shortcuts
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TradePauseCard(
           onClick = onOpenRiskLab,
@@ -274,311 +372,56 @@ fun TradeGuardScreen(
         }
       }
 
-      // Daily Equity Snapshot & Realized Daily Loss Card
-      TradePauseCard(
-        borderColor =
-          if (dailyRisk.realizedDailyLossExceeded) TradePauseTheme.colors.danger
-          else equityBadgeColor,
-        modifier = Modifier.testTag("daily_equity_card"),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text("سرمایه شروع روز و زیان محقق‌شده", style = MaterialTheme.typography.titleMedium)
-          StatusBadge(text = equityBadgeText, color = equityBadgeColor)
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Local trading date selector
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          IconButton(
-            onClick = {
-              selectedDateKey = PersianUtils.shiftLocalDateKey(selectedDateKey, -1)
-              equityConfirmMessage = null
-              equityInputError = null
-            },
-            modifier = Modifier.testTag("prev_trading_day_btn"),
-          ) {
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "روز قبل")
-          }
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-              text =
-                PersianUtils.formatLocalDateKeyForDisplay(
-                  selectedDateKey,
-                  calendarPref,
-                  numeralStyle,
-                ),
-              style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-              text =
-                if (selectedDateKey == todayDateKey) "تاریخ معاملاتی محلی (امروز)"
-                else "تاریخ معاملاتی انتخاب‌شده",
-              style = MaterialTheme.typography.labelSmall,
-              color = TradePauseTheme.colors.secondaryText,
-            )
-          }
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            if (selectedDateKey != todayDateKey) {
-              TextButton(onClick = { selectedDateKey = todayDateKey }) {
-                Text("امروز")
-              }
-            }
-            IconButton(
-              onClick = {
-                selectedDateKey = PersianUtils.shiftLocalDateKey(selectedDateKey, 1)
-                equityConfirmMessage = null
-                equityInputError = null
-              },
-              enabled = selectedDateKey < todayDateKey,
-              modifier = Modifier.testTag("next_trading_day_btn"),
-            ) {
-              Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "روز بعد")
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Daily starting equity input & confirm button
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          OutlinedTextField(
-            value = startingEquityInputStr,
-            onValueChange = {
-              startingEquityInputStr = it
-              equityInputError = null
-              equityConfirmMessage = null
-            },
-            label = { Text("سرمایه شروع روز ($baseCurrency)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true,
-            modifier = Modifier.weight(1f).testTag("daily_equity_input"),
-          )
-          Button(
-            onClick = {
-              val parsed = PersianUtils.parseLocalizedDouble(startingEquityInputStr)
-              if (parsed == null || !parsed.isFinite() || parsed <= 0.0) {
-                equityInputError = "لطفاً سرمایه شروع روز معتبر و بزرگ‌تر از صفر وارد کنید."
-                equityConfirmMessage = null
-              } else {
-                scope.launch {
-                  container.repository.confirmDailyStartingEquity(
-                    tradingDate = selectedDateKey,
-                    startingEquity = parsed,
-                    baseCurrency = baseCurrency,
-                  )
-                  equityInputError = null
-                  equityConfirmMessage = "سرمایه شروع روز برای این تاریخ تأیید و ذخیره شد."
-                }
-              }
-            },
-            modifier = Modifier.testTag("confirm_daily_equity_button"),
-          ) {
-            Text(if (activeSnapshot != null) "به‌روزرسانی" else "تأیید سرمایه")
-          }
-        }
-
-        if (activeSnapshot == null && prefs?.defaultBalance != null) {
-          Spacer(modifier = Modifier.height(4.dp))
-          Text(
-            "مقدار پیش‌فرض موجودی به‌عنوان پیشنهاد نمایش داده شده و تا پیش از تأیید شما به‌عنوان سرمایه رسمی روز محاسبه نمی‌شود.",
-            style = MaterialTheme.typography.labelSmall,
-            color = TradePauseTheme.colors.warning,
-          )
-        } else if (activeSnapshot != null) {
-          Spacer(modifier = Modifier.height(4.dp))
-          Text(
-            "تأییدشده با ${PersianUtils.formatMoney(activeSnapshot.startingEquity, activeSnapshot.baseCurrency, 2, numeralStyle)} | آخرین بروزرسانی: ${
-              PersianUtils.formatDate(activeSnapshot.updatedAt, calendarPref, numeralStyle, includeTime = true)
-            }",
-            style = MaterialTheme.typography.labelSmall,
-            color = TradePauseTheme.colors.success,
-          )
-        }
-
-        equityInputError?.let { err ->
-          Spacer(modifier = Modifier.height(4.dp))
-          Text(err, style = MaterialTheme.typography.labelSmall, color = TradePauseTheme.colors.danger)
-        }
-        equityConfirmMessage?.let { msg ->
-          Spacer(modifier = Modifier.height(4.dp))
-          Text(msg, style = MaterialTheme.typography.labelSmall, color = TradePauseTheme.colors.success)
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Actual Realized Metrics Row
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          MetricTile(
-            label = "سود/زیان محقق‌شده روز (قطعی)",
-            value =
-              PersianUtils.formatMoney(
-                dailyRisk.realizedDailyNetPnL,
-                dailyRisk.baseCurrency,
-                2,
-                numeralStyle,
-                signed = true,
-              ),
-            accentColor =
-              when {
-                dailyRisk.realizedDailyNetPnL > 0.0 -> TradePauseTheme.colors.success
-                dailyRisk.realizedDailyNetPnL < 0.0 -> TradePauseTheme.colors.danger
-                else -> MaterialTheme.colorScheme.onSurface
-              },
-            subtitle = "معاملات بسته‌شده: ${PersianUtils.formatInt(dailyRisk.closedTradesCountToday, numeralStyle)}",
-            modifier = Modifier.weight(1f),
-          )
-          MetricTile(
-            label = "درصد زیان محقق‌شده روز (قطعی)",
-            value =
-              dailyRisk.realizedDailyLossPercent?.let {
-                PersianUtils.formatPercent(it, 2, numeralStyle)
-              } ?: "—",
-            accentColor =
-              when {
-                dailyRisk.realizedDailyLossPercent == null -> TradePauseTheme.colors.secondaryText
-                dailyRisk.realizedDailyLossExceeded -> TradePauseTheme.colors.danger
-                dailyRisk.realizedDailyLossPercent > 0.0 -> TradePauseTheme.colors.warning
-                else -> TradePauseTheme.colors.success
-              },
-            subtitle =
-              dailyRisk.dailyMaxLossLimitPercent?.let {
-                "سقف مجاز روزانه: ${PersianUtils.formatPercent(it, 1, numeralStyle)}"
-              } ?: "قانون سقف زیان روزانه غیرفعال",
-            modifier = Modifier.weight(1f),
-          )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          MetricTile(
-            label = "باقیمانده ظرفیت زیان روزانه",
-            value =
-              dailyRisk.remainingDailyLossAllowanceAmount?.let {
-                PersianUtils.formatMoney(it, dailyRisk.baseCurrency, 2, numeralStyle)
-              } ?: "—",
-            accentColor =
-              if ((dailyRisk.remainingDailyLossAllowanceAmount ?: 1.0) <= 0.0 && dailyRisk.remainingDailyLossAllowanceAmount != null) {
-                TradePauseTheme.colors.danger
-              } else {
-                TradePauseTheme.colors.info
-              },
-            subtitle =
-              dailyRisk.remainingDailyLossAllowancePercent?.let {
-                "${PersianUtils.formatPercent(it, 2, numeralStyle)} از سرمایه شروع روز"
-              } ?: "نیازمند تأیید سرمایه و قانون فعال",
-            modifier = Modifier.weight(1f),
-          )
-          MetricTile(
-            label = "وضعیت معاملات روز",
-            value = "${PersianUtils.formatInt(dailyRisk.openedTradesCountToday, numeralStyle)} بازشده",
-            accentColor = MaterialTheme.colorScheme.primary,
-            subtitle = "بازِ بدون خروج: ${PersianUtils.formatInt(dailyRisk.openTradesCount, numeralStyle)}",
-            modifier = Modifier.weight(1f),
-          )
-        }
-      }
-
-      // Separate Hypothetical Projected Risk Card
-      TradePauseCard(
-        borderColor =
-          if (dailyRisk.projectedExceedsDailyLimit) TradePauseTheme.colors.warning
-          else TradePauseTheme.colors.info.copy(alpha = 0.6f),
-        modifier = Modifier.testTag("projected_daily_risk_card"),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text("پیش‌بینی فرضی معامله پیشنهادی", style = MaterialTheme.typography.titleMedium)
-          StatusBadge(
-            text = "سناریوی فرضی (نه قطعی)",
-            color =
-              if (dailyRisk.projectedExceedsDailyLimit) TradePauseTheme.colors.warning
-              else TradePauseTheme.colors.info,
-          )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-          "این بخش صرفاً بدترین سناریوی فرضی در صورت فعال شدن حد ضرر معامله جدید را نشان می‌دهد و به‌معنای زیان قطعی یا نقض قبلی نیست.",
-          style = MaterialTheme.typography.labelSmall,
-          color = TradePauseTheme.colors.secondaryText,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (dailyRisk.projectedDailyLossPercent != null && dailyRisk.plannedRiskAmount != null && dailyRisk.projectedDayPnL != null) {
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile(
-              label = "ریسک مالی فرضی معامله",
-              value = PersianUtils.formatMoney(dailyRisk.plannedRiskAmount, dailyRisk.baseCurrency, 2, numeralStyle),
-              accentColor = TradePauseTheme.colors.warning,
-              subtitle = "درصد ریسک برنامه‌ریزی‌شده",
-              modifier = Modifier.weight(1f),
-            )
-            MetricTile(
-              label = "زیان روزانه فرضی پس از حد ضرر",
-              value = PersianUtils.formatPercent(dailyRisk.projectedDailyLossPercent, 2, numeralStyle),
-              accentColor =
-                if (dailyRisk.projectedExceedsDailyLimit) TradePauseTheme.colors.warning
-                else TradePauseTheme.colors.info,
-              subtitle =
-                "برآیند فرضی روز: ${
-                  PersianUtils.formatMoney(
-                    dailyRisk.projectedDayPnL,
-                    dailyRisk.baseCurrency,
-                    2,
-                    numeralStyle,
-                    signed = true,
-                  )
-                }",
-              modifier = Modifier.weight(1f),
-            )
-          }
-
-          dailyRisk.projectedWarningMessage?.let { warn ->
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Outlined.WarningAmber,
-                contentDescription = "هشدار فرضی",
-                tint = TradePauseTheme.colors.warning,
-                modifier = Modifier.size(18.dp),
+      DailyEquityAndLossSection(
+        selectedDateKey = selectedDateKey,
+        todayDateKey = todayDateKey,
+        calendarPref = calendarPref,
+        numeralStyle = numeralStyle,
+        baseCurrency = baseCurrency,
+        defaultBalance = prefs?.defaultBalance,
+        activeSnapshot = activeSnapshot,
+        startingEquityInputStr = startingEquityInputStr,
+        equityInputError = equityInputError,
+        equityConfirmMessage = equityConfirmMessage,
+        dailyRisk = dailyRisk,
+        equityBadgeColor = equityBadgeColor,
+        equityBadgeText = equityBadgeText,
+        onPreviousDay = {
+          selectedDateKey = PersianUtils.shiftLocalDateKey(selectedDateKey, -1)
+          equityConfirmMessage = null
+          equityInputError = null
+        },
+        onToday = { selectedDateKey = todayDateKey },
+        onNextDay = {
+          selectedDateKey = PersianUtils.shiftLocalDateKey(selectedDateKey, 1)
+          equityConfirmMessage = null
+          equityInputError = null
+        },
+        onStartingEquityChange = {
+          startingEquityInputStr = it
+          equityInputError = null
+          equityConfirmMessage = null
+        },
+        onConfirmStartingEquity = {
+          val parsed = PersianUtils.parseLocalizedDouble(startingEquityInputStr)
+          if (parsed == null || !parsed.isFinite() || parsed <= 0.0) {
+            equityInputError = "لطفاً سرمایه شروع روز معتبر و بزرگ‌تر از صفر وارد کنید."
+            equityConfirmMessage = null
+          } else {
+            scope.launch {
+              container.repository.confirmDailyStartingEquity(
+                tradingDate = selectedDateKey,
+                startingEquity = parsed,
+                baseCurrency = baseCurrency,
               )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text = warn,
-                style = MaterialTheme.typography.bodySmall,
-                color = TradePauseTheme.colors.warning,
-              )
+              equityInputError = null
+              equityConfirmMessage = "سرمایه شروع روز برای این تاریخ تأیید و ذخیره شد."
             }
           }
-        } else {
-          Text(
-            text =
-              if (dailyRisk.startingEquityStatus != StartingEquityStatus.CONFIRMED_VALID) {
-                "برای محاسبه سناریوی فرضی، ابتدا سرمایه شروع روز را در بخش بالا تأیید کنید."
-              } else {
-                "برای محاسبه ریسک فرضی معامله، درصد ریسک برنامه‌ریزی‌شده معتبر (بین ۰ تا ۱۰۰) را در قرارداد معاملاتی وارد کنید."
-              },
-            style = MaterialTheme.typography.bodySmall,
-            color = TradePauseTheme.colors.secondaryText,
-          )
-        }
-      }
+        },
+      )
+
+      ProjectedDailyRiskSection(dailyRisk = dailyRisk, numeralStyle = numeralStyle)
 
       if (dailyRisk.incompleteDataWarnings.isNotEmpty()) {
         TradePauseCard(borderColor = TradePauseTheme.colors.warning) {
@@ -594,7 +437,6 @@ fun TradeGuardScreen(
         }
       }
 
-      // Live Trade Readiness Evaluation Card
       TradePauseCard(borderColor = statusColor, modifier = Modifier.testTag("tg_readiness_card")) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -616,21 +458,64 @@ fun TradeGuardScreen(
         )
       }
 
-      // Pre-Trade Assessment Checklist
       TradePauseCard {
         Text("چک‌لیست ارزیابی پیش از معامله", style = MaterialTheme.typography.titleMedium)
+        Text(
+          "تمامی موارد به‌صورت پیش‌فرض «پاسخ‌داده‌نشده» هستند و نیازمند تأیید صریح شما می‌باشند.",
+          style = MaterialTheme.typography.labelSmall,
+          color = TradePauseTheme.colors.secondaryText,
+        )
         Spacer(modifier = Modifier.height(6.dp))
-        ChecklistSwitchRow("آیا صرفاً به دلیل رشد/حرکت اخیر قیمت وارد معامله می‌شوید؟", chasingRecentMove) { chasingRecentMove = it }
-        ChecklistSwitchRow("آیا در حال جبران ضرر قبلی هستید؟", recoveringPreviousLoss) { recoveringPreviousLoss = it }
-        ChecklistSwitchRow("آیا حد ضرر مشخص دارید؟", hasDefinedStopLoss) { hasDefinedStopLoss = it }
-        ChecklistSwitchRow("آیا حجم معامله با سرمایه شما متناسب است؟", sizeMatchesCapital) { sizeMatchesCapital = it }
-        ChecklistSwitchRow("آیا دلیل مخالف تصمیم خود را بررسی کرده‌اید؟", checkedOpposingEvidence) { checkedOpposingEvidence = it }
-        ChecklistSwitchRow("آیا این معامله با استراتژی شما سازگار است؟", alignsWithStrategy) { alignsWithStrategy = it }
-        ChecklistSwitchRow("آیا در وضعیت احساسی مناسبی قرار دارید؟", calmEmotionalState) { calmEmotionalState = it }
-        ChecklistSwitchRow("آیا این معامله خارج از برنامه روزانه شماست؟", outsideDailyPlan) { outsideDailyPlan = it }
+        ChecklistResponseRow(
+          label = "آیا صرفاً به دلیل رشد/حرکت اخیر قیمت وارد معامله می‌شوید؟",
+          response = chasingRecentMove,
+          tagPrefix = "chk_chasing",
+          onResponseChange = { chasingRecentMove = it },
+        )
+        ChecklistResponseRow(
+          label = "آیا در حال جبران ضرر قبلی هستید؟",
+          response = recoveringPreviousLoss,
+          tagPrefix = "chk_recovering",
+          onResponseChange = { recoveringPreviousLoss = it },
+        )
+        ChecklistResponseRow(
+          label = "آیا حد ضرر مشخص دارید؟",
+          response = hasDefinedStopLoss,
+          tagPrefix = "chk_stoploss",
+          onResponseChange = { hasDefinedStopLoss = it },
+        )
+        ChecklistResponseRow(
+          label = "آیا حجم معامله با سرمایه شما متناسب است؟",
+          response = sizeMatchesCapital,
+          tagPrefix = "chk_size",
+          onResponseChange = { sizeMatchesCapital = it },
+        )
+        ChecklistResponseRow(
+          label = "آیا دلیل مخالف تصمیم خود را بررسی کرده‌اید؟",
+          response = checkedOpposingEvidence,
+          tagPrefix = "chk_opposing",
+          onResponseChange = { checkedOpposingEvidence = it },
+        )
+        ChecklistResponseRow(
+          label = "آیا این معامله با استراتژی شما سازگار است؟",
+          response = alignsWithStrategy,
+          tagPrefix = "chk_strategy",
+          onResponseChange = { alignsWithStrategy = it },
+        )
+        ChecklistResponseRow(
+          label = "آیا در وضعیت احساسی مناسبی قرار دارید؟",
+          response = calmEmotionalState,
+          tagPrefix = "chk_calm",
+          onResponseChange = { calmEmotionalState = it },
+        )
+        ChecklistResponseRow(
+          label = "آیا این معامله خارج از برنامه روزانه شماست؟",
+          response = outsideDailyPlan,
+          tagPrefix = "chk_outside",
+          onResponseChange = { outsideDailyPlan = it },
+        )
       }
 
-      // Devil's Advocate
       TradePauseCard {
         Text("وکیل شیطان (Devil's Advocate)", style = MaterialTheme.typography.titleMedium, color = TradePauseTheme.colors.warning)
         Text(
@@ -675,7 +560,6 @@ fun TradeGuardScreen(
         )
       }
 
-      // Trading Contract
       TradePauseCard {
         Text("قرارداد معاملاتی (Trading Contract)", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -703,7 +587,12 @@ fun TradeGuardScreen(
         Spacer(modifier = Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           listOf("LONG" to "خرید (Long)", "SHORT" to "فروش (Short)").forEach { (id, lbl) ->
-            FilterChip(selected = direction == id, onClick = { direction = id }, label = { Text(lbl) })
+            FilterChip(
+              selected = direction == id,
+              onClick = { direction = id },
+              label = { Text(lbl) },
+              modifier = Modifier.testTag("tg_direction_${id.lowercase()}"),
+            )
           }
           listOf("رمزارز", "فارکس", "بورس").forEach { m ->
             FilterChip(selected = market == m, onClick = { market = m }, label = { Text(m) })
@@ -720,35 +609,69 @@ fun TradeGuardScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = entryPriceStr,
-            onValueChange = { entryPriceStr = it },
+            onValueChange = {
+              entryPriceStr = it
+              contractValidationError = null
+            },
             label = { Text("قیمت ورود") },
+            isError = entryInvalid,
+            supportingText = if (entryInvalid) ({ Text("عدد مثبت معتبر وارد کنید") }) else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("tg_entry_price_input"),
           )
           OutlinedTextField(
             value = stopLossStr,
-            onValueChange = { stopLossStr = it },
+            onValueChange = {
+              stopLossStr = it
+              contractValidationError = null
+            },
             label = { Text("حد ضرر") },
+            isError = stopSyntaxInvalid || stopDirectionInvalid,
+            supportingText =
+              when {
+                stopSyntaxInvalid -> ({ Text("عدد مثبت معتبر وارد کنید") })
+                stopDirectionInvalid -> ({
+                  Text(if (direction == "LONG") "باید کمتر از قیمت ورود باشد" else "باید بیشتر از قیمت ورود باشد")
+                })
+                else -> null
+              },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("tg_stop_loss_input"),
           )
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = targetPriceStr,
-            onValueChange = { targetPriceStr = it },
+            onValueChange = {
+              targetPriceStr = it
+              contractValidationError = null
+            },
             label = { Text("حد سود") },
+            isError = targetSyntaxInvalid || targetDirectionInvalid,
+            supportingText =
+              when {
+                targetSyntaxInvalid -> ({ Text("عدد مثبت معتبر وارد کنید") })
+                targetDirectionInvalid -> ({
+                  Text(if (direction == "LONG") "باید بیشتر از قیمت ورود باشد" else "باید کمتر از قیمت ورود باشد")
+                })
+                else -> null
+              },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("tg_target_price_input"),
           )
           OutlinedTextField(
             value = positionSizeStr,
-            onValueChange = { positionSizeStr = it },
+            onValueChange = {
+              positionSizeStr = it
+              contractValidationError = null
+            },
             label = { Text("حجم پوزیشن") },
+            isError = sizeInvalid,
+            supportingText = if (sizeInvalid) ({ Text("عدد مثبت معتبر وارد کنید") }) else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f),
@@ -758,8 +681,13 @@ fun TradeGuardScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = riskPctStr,
-            onValueChange = { riskPctStr = it },
+            onValueChange = {
+              riskPctStr = it
+              contractValidationError = null
+            },
             label = { Text("ریسک معامله جدید (٪)") },
+            isError = riskInvalid,
+            supportingText = if (riskInvalid) ({ Text("عدد بین ۰ تا ۱۰۰ وارد کنید") }) else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("tg_planned_risk_input"),
@@ -780,70 +708,20 @@ fun TradeGuardScreen(
             color = MaterialTheme.colorScheme.primary,
           )
         }
+        contractValidationError?.let { err ->
+          Spacer(modifier = Modifier.height(8.dp))
+          Text(err, style = MaterialTheme.typography.bodySmall, color = TradePauseTheme.colors.danger)
+        }
         Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
-            onClick = {
-              scope.launch {
-                val plan = buildPlanEntity(
-                  symbol = symbol.ifBlank { "بدون نماد" },
-                  market = market,
-                  direction = direction,
-                  hypothesis = hypothesis,
-                  whySucceed = whySucceed,
-                  whyFail = whyFail,
-                  opposingEvidence = opposingEvidence,
-                  invalidationCriteria = invalidationCriteria,
-                  worstOutcome = worstOutcome,
-                  entry = entryPrice,
-                  stop = stopPrice,
-                  target = targetPrice,
-                  riskPct = riskPct,
-                  size = PersianUtils.parseLocalizedDouble(positionSizeStr),
-                  strategy = strategy,
-                  duration = expectedDuration,
-                  behavioralCondition = behavioralCondition,
-                  readiness = evaluation.status.labelFa,
-                  reasons = evaluation.reasons.joinToString("\n"),
-                  rules = rules,
-                )
-                container.repository.saveStandaloneTradePlan(plan)
-                savedMessage = "قرارداد معاملاتی با موفقیت ذخیره شد."
-              }
-            },
+            onClick = { persistPlan(andCreateTrade = false) },
             modifier = Modifier.weight(1f).testTag("save_plan_only_button"),
           ) {
             Text("ذخیره قرارداد")
           }
           Button(
-            onClick = {
-              scope.launch {
-                val plan = buildPlanEntity(
-                  symbol = symbol.ifBlank { "بدون نماد" },
-                  market = market,
-                  direction = direction,
-                  hypothesis = hypothesis,
-                  whySucceed = whySucceed,
-                  whyFail = whyFail,
-                  opposingEvidence = opposingEvidence,
-                  invalidationCriteria = invalidationCriteria,
-                  worstOutcome = worstOutcome,
-                  entry = entryPrice,
-                  stop = stopPrice,
-                  target = targetPrice,
-                  riskPct = riskPct,
-                  size = PersianUtils.parseLocalizedDouble(positionSizeStr),
-                  strategy = strategy,
-                  duration = expectedDuration,
-                  behavioralCondition = behavioralCondition,
-                  readiness = evaluation.status.labelFa,
-                  reasons = evaluation.reasons.joinToString("\n"),
-                  rules = rules,
-                )
-                container.repository.saveStandaloneTradePlan(plan)
-                onCreateTradeFromPlan(plan.id)
-              }
-            },
+            onClick = { persistPlan(andCreateTrade = true) },
             modifier = Modifier.weight(1.4f).testTag("proceed_to_journal_button"),
           ) {
             Text("ثبت در ژورنال با قرارداد")
@@ -856,37 +734,26 @@ fun TradeGuardScreen(
       }
 
       if (allSnapshots.isNotEmpty()) {
-        TradePauseCard {
-          Text("تاریخچه سرمایه شروع روز ثبت‌شده", style = MaterialTheme.typography.titleSmall)
-          Spacer(modifier = Modifier.height(6.dp))
-          allSnapshots.take(5).forEachIndexed { idx, snap ->
-            if (idx > 0) {
-              HorizontalDivider(
-                modifier = Modifier.padding(vertical = 4.dp),
-                color = TradePauseTheme.colors.divider,
-              )
-            }
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Text(
-                PersianUtils.formatLocalDateKeyForDisplay(snap.tradingDate, calendarPref, numeralStyle),
-                style = MaterialTheme.typography.bodySmall,
-              )
-              Text(
-                PersianUtils.formatMoney(snap.startingEquity, snap.baseCurrency, 2, numeralStyle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-              )
-            }
-          }
-        }
+        SnapshotHistoryCard(
+          allSnapshots = allSnapshots,
+          calendarPref = calendarPref,
+          numeralStyle = numeralStyle,
+        )
       }
 
       Spacer(modifier = Modifier.height(16.dp))
     }
   }
+}
+
+private fun parseStrictPositiveInput(raw: String): Double? {
+  val parsed = PersianUtils.parseLocalizedDouble(raw) ?: return null
+  return parsed.takeIf { it.isFinite() && it > 0.0 }
+}
+
+private fun parseStrictRiskInput(raw: String): Double? {
+  val parsed = PersianUtils.parseLocalizedDouble(raw) ?: return null
+  return parsed.takeIf { it.isFinite() && it > 0.0 && it <= 100.0 }
 }
 
 private fun buildPlanEntity(
@@ -909,9 +776,12 @@ private fun buildPlanEntity(
   behavioralCondition: String,
   readiness: String,
   reasons: String,
-  rules: List<com.example.data.entities.TradingRuleEntity>,
+  checklistResponses: Map<String, String>,
+  rules: List<TradingRuleEntity>,
 ): TradePlanEntity {
   val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
+  val mapType = Types.newParameterizedType(Map::class.java, String::class.java, String::class.java)
+  val checklistJson = moshi.adapter<Map<String, String>>(mapType).toJson(checklistResponses)
   val snapshot =
     rules.filter { it.enabled }.joinToString("; ") { "${it.name}(v${it.version}=${it.ruleValue ?: "فعال"})" }
   return TradePlanEntity(
@@ -936,24 +806,8 @@ private fun buildPlanEntity(
     behavioralCondition = behavioralCondition,
     readinessResult = readiness,
     readinessReasons = reasons,
-    checklistAnswersJson = moshi.adapter(String::class.java).toJson(readiness),
+    checklistAnswersJson = checklistJson,
     ruleSnapshotJson = snapshot,
     createdAt = System.currentTimeMillis(),
   )
-}
-
-@Composable
-private fun ChecklistSwitchRow(
-  label: String,
-  checked: Boolean,
-  onCheckedChange: (Boolean) -> Unit,
-) {
-  Row(
-    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-    Switch(checked = checked, onCheckedChange = onCheckedChange)
-  }
 }

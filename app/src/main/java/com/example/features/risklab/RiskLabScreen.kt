@@ -154,11 +154,24 @@ fun RiskLabScreen(
           }
         }
         Spacer(modifier = Modifier.height(10.dp))
+        val balanceInvalid = balanceStr.isNotBlank() && (baseInput.accountBalance?.let { !it.isFinite() || it <= 0.0 } ?: false)
+        val riskInvalid = riskPctStr.isNotBlank() && (baseInput.riskPercentage?.let { !it.isFinite() || it <= 0.0 || it > 100.0 } ?: false)
+        val entryInvalid = entryStr.isBlank() || (baseInput.entryPrice?.let { !it.isFinite() || it <= 0.0 } ?: true)
+        val stopInvalid = stopStr.isBlank() || (baseInput.stopLossPrice?.let { !it.isFinite() || it <= 0.0 } ?: true)
+        val targetInvalid = targetStr.isNotBlank() && (baseInput.targetPrice?.let { !it.isFinite() || it <= 0.0 } ?: false)
+        val manualSizeInvalid = manualSizeStr.isNotBlank() && (baseInput.manualPositionSize?.let { !it.isFinite() || it <= 0.0 } ?: false)
+        val leverageInvalid = !baseInput.leverage.isFinite() || baseInput.leverage <= 0.0
+        val feeInvalid = !baseInput.feeRatePercent.isFinite() || baseInput.feeRatePercent < 0.0 || baseInput.feeRatePercent >= 100.0
+        val slippageInvalid = !baseInput.slippagePercent.isFinite() || baseInput.slippagePercent < 0.0 || baseInput.slippagePercent >= 100.0
+        val multiplierInvalid = !baseInput.contractMultiplier.isFinite() || baseInput.contractMultiplier <= 0.0
+        val conversionInvalid = !baseInput.currencyConversionRate.isFinite() || baseInput.currencyConversionRate <= 0.0
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = balanceStr,
             onValueChange = { balanceStr = it },
             label = { Text("موجودی حساب ($currency)") },
+            isError = balanceInvalid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("risk_balance_input"),
@@ -167,6 +180,7 @@ fun RiskLabScreen(
             value = riskPctStr,
             onValueChange = { riskPctStr = it },
             label = { Text("بودجه ریسک (٪)") },
+            isError = riskInvalid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("risk_pct_input"),
@@ -178,6 +192,7 @@ fun RiskLabScreen(
             value = entryStr,
             onValueChange = { entryStr = it },
             label = { Text("قیمت ورود") },
+            isError = entryInvalid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("risk_entry_input"),
@@ -186,6 +201,7 @@ fun RiskLabScreen(
             value = stopStr,
             onValueChange = { stopStr = it },
             label = { Text("حد ضرر") },
+            isError = stopInvalid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("risk_stop_input"),
@@ -194,6 +210,7 @@ fun RiskLabScreen(
             value = targetStr,
             onValueChange = { targetStr = it },
             label = { Text("حد سود (اختیاری)") },
+            isError = targetInvalid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("risk_target_input"),
@@ -205,6 +222,7 @@ fun RiskLabScreen(
             value = manualSizeStr,
             onValueChange = { manualSizeStr = it },
             label = { Text("حجم دستی (اختیاری)") },
+            isError = manualSizeInvalid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("risk_manual_size_input"),
@@ -213,6 +231,7 @@ fun RiskLabScreen(
             value = leverageStr,
             onValueChange = { leverageStr = it },
             label = { Text("اهرم") },
+            isError = leverageInvalid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("risk_leverage_input"),
@@ -224,6 +243,7 @@ fun RiskLabScreen(
             value = feeStr,
             onValueChange = { feeStr = it },
             label = { Text("کارمزد یک‌طرفه (٪)") },
+            isError = feeInvalid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("risk_fee_input"),
@@ -232,6 +252,7 @@ fun RiskLabScreen(
             value = slippageStr,
             onValueChange = { slippageStr = it },
             label = { Text("اسلیپیج یک‌طرفه (٪)") },
+            isError = slippageInvalid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("risk_slippage_input"),
@@ -251,6 +272,7 @@ fun RiskLabScreen(
               value = multiplierStr,
               onValueChange = { multiplierStr = it },
               label = { Text("ضریب قرارداد") },
+              isError = multiplierInvalid,
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
               singleLine = true,
               modifier = Modifier.weight(1f).testTag("risk_multiplier_input"),
@@ -259,6 +281,7 @@ fun RiskLabScreen(
               value = conversionStr,
               onValueChange = { conversionStr = it },
               label = { Text("نرخ تبدیل ارز") },
+              isError = conversionInvalid,
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
               singleLine = true,
               modifier = Modifier.weight(1f).testTag("risk_conversion_input"),

@@ -97,6 +97,9 @@ class RiskCalculatorEngine {
     if (!input.slippagePercent.isFinite() || input.slippagePercent < 0.0 || input.slippagePercent >= 100.0) {
       return RiskCalculationResult(false, "نرخ اسلیپیج یک‌طرفه باید عددی متناهی بین ۰ تا کمتر از ۱۰۰ درصد باشد.")
     }
+    if (input.feeRatePercent + input.slippagePercent >= 100.0) {
+      return RiskCalculationResult(false, "مجموع نرخ کارمزد و اسلیپیج یک‌طرفه باید کمتر از ۱۰۰ درصد باشد.")
+    }
     if (!maxAllowedRiskPct.isFinite() || maxAllowedRiskPct <= 0.0 || maxAllowedRiskPct > 100.0) {
       return RiskCalculationResult(false, "حداکثر درصد ریسک مجاز باید عددی متناهی بین ۰ تا ۱۰۰ باشد.")
     }
@@ -234,7 +237,10 @@ class RiskCalculatorEngine {
       }
 
       if (potentialGrossLoss > 1e-12 && potentialGrossProfit > 0.0) {
-        grossRR = potentialGrossProfit / potentialGrossLoss
+        val computedGrossRR = potentialGrossProfit / potentialGrossLoss
+        if (computedGrossRR.isFinite()) {
+          grossRR = computedGrossRR
+        }
       }
 
       if (netPotentialProfit > 0.0 && netPotentialLoss > 1e-12) {

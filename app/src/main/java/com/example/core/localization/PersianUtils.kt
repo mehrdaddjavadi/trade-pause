@@ -83,7 +83,8 @@ object PersianUtils {
   fun parseLocalizedDouble(raw: String): Double? {
     val normalized = toLatinDigits(raw).trim().replace(",", "").replace(" ", "")
     if (normalized.isEmpty()) return null
-    return normalized.toDoubleOrNull()
+    val parsed = normalized.toDoubleOrNull() ?: return null
+    return parsed.takeIf { it.isFinite() }
   }
 
   fun parseLocalizedInt(raw: String): Int? {
@@ -91,6 +92,16 @@ object PersianUtils {
     if (normalized.isEmpty()) return null
     return normalized.toIntOrNull()
   }
+
+  fun isValidOptionalDouble(raw: String): Boolean = raw.isBlank() || parseLocalizedDouble(raw) != null
+
+  fun isValidOptionalPositiveDouble(raw: String): Boolean {
+    if (raw.isBlank()) return true
+    val v = parseLocalizedDouble(raw) ?: return false
+    return v > 0.0
+  }
+
+  fun isValidOptionalInt(raw: String): Boolean = raw.isBlank() || parseLocalizedInt(raw) != null
 
   fun formatInt(value: Int, style: NumeralStyle = NumeralStyle.PERSIAN): String {
     return formatDigits(value.toString(), style)

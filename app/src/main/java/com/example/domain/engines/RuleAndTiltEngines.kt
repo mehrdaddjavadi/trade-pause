@@ -1,6 +1,7 @@
 package com.example.domain.engines
 
 import com.example.core.localization.PersianUtils
+import com.example.data.entities.RuleAdherenceStatus
 import com.example.data.entities.TradeEntity
 import com.example.data.entities.TradingRuleEntity
 import java.util.Locale
@@ -21,15 +22,25 @@ enum class StartingEquityStatus(val labelFa: String) {
   INVALID("نامعتبر"),
 }
 
+enum class ChecklistResponse(val labelFa: String) {
+  YES("بله"),
+  NO("خیر"),
+  UNKNOWN("پاسخ‌داده‌نشده"),
+}
+
 data class PreTradeChecklistInput(
-  val chasingRecentMove: Boolean = false,
-  val recoveringPreviousLoss: Boolean = false,
-  val hasDefinedStopLoss: Boolean = true,
-  val sizeMatchesCapital: Boolean = true,
-  val checkedOpposingEvidence: Boolean = true,
-  val alignsWithStrategy: Boolean = true,
-  val calmEmotionalState: Boolean = true,
-  val outsideDailyPlan: Boolean = false,
+  val chasingRecentMove: ChecklistResponse = ChecklistResponse.UNKNOWN,
+  val recoveringPreviousLoss: ChecklistResponse = ChecklistResponse.UNKNOWN,
+  val hasDefinedStopLoss: ChecklistResponse = ChecklistResponse.UNKNOWN,
+  val sizeMatchesCapital: ChecklistResponse = ChecklistResponse.UNKNOWN,
+  val checkedOpposingEvidence: ChecklistResponse = ChecklistResponse.UNKNOWN,
+  val alignsWithStrategy: ChecklistResponse = ChecklistResponse.UNKNOWN,
+  val calmEmotionalState: ChecklistResponse = ChecklistResponse.UNKNOWN,
+  val outsideDailyPlan: ChecklistResponse = ChecklistResponse.UNKNOWN,
+  val direction: TradeDirection = TradeDirection.LONG,
+  val entryPrice: Double? = null,
+  val stopLossPrice: Double? = null,
+  val targetPrice: Double? = null,
   val plannedRiskPercent: Double? = null,
   val plannedRR: Double? = null,
   val whySucceed: String = "",
@@ -45,8 +56,8 @@ data class DailyRiskEvaluation(
   val startingEquityStatus: StartingEquityStatus,
   val baseCurrency: String,
   val dailyMaxLossLimitPercent: Double?,
-  val realizedDailyNetPnL: Double,
-  val realizedDailyLossAmount: Double,
+  val realizedDailyNetPnL: Double?,
+  val realizedDailyLossAmount: Double?,
   val realizedDailyLossPercent: Double?,
   val realizedDailyLossExceeded: Boolean,
   val remainingDailyLossAllowanceAmount: Double?,
@@ -56,6 +67,7 @@ data class DailyRiskEvaluation(
   val openTradesCount: Int,
   val draftTradesIgnoredCount: Int,
   val incompleteDataWarnings: List<String> = emptyList(),
+  val isCurrencyConsistent: Boolean = true,
   // Separate hypothetical projection for a proposed new trade reaching its stop-loss
   val plannedRiskAmount: Double? = null,
   val projectedDayPnL: Double? = null,
@@ -82,6 +94,7 @@ class RuleEvaluationEngine {
     targetDateKey: String = PersianUtils.todayLocalDateKey(),
     baseCurrency: String = "USDT",
     timeZone: TimeZone = TimeZone.getDefault(),
+    snapshotBaseCurrency: String? = null,
   ): ReadinessEvaluationResult {
     val violations = mutableListOf<String>()
     val behavioralWarnings = mutableListOf<String>()
@@ -140,9 +153,52 @@ class RuleEvaluationEngine {
 
     val consecutiveLosses = countTrailingLosses(nonDraftTrades)
 
-    // Realized daily P&L: sum of netResult of all finalized, consistent trades closed on targetDateKey
-    val dailyNetPnL = closedOnTargetDateWithValidNetResult.sumOf { it.netResult!! }
-    val realizedDailyLossAmount = max(0.0, -dailyNetPnL)
+    // Multi-currency homogeneity validation before summing daily monetary P&L
+    val normalizedExpectedCurrency = baseCurrency.trim().uppercase()
+    val normalizedSnapshotCurrency = snapshotBaseCurrency?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+    val tradeCurrenciesToday =
+      closedOnTargetDateWithValidNetResult.map { it.baseCurrency.trim().uppercase() }
+    val hasBlankTradeCurrency = tradeCurrenciesToday.any { it.isEmpty() }
+    val distinctNonBlankTradeCurrencies = tradeCurrenciesToday.filter { it.isNotEmpty() }.distinct()
+    val hasSnapshotCurrencyConflict =
+      normalizedSnapshotCurrency != null &&
+        normalizedExpectedCurrency.isNotEmpty() &&
+        normalizedSnapshotCurrency != normalizedExpectedCurrency
+    val hasTradeCurrencyConflict =
+      distinctNonBlankTradeCurrencies.size > 1 ||
+        (normalizedExpectedCurrency.isNotEmpty() &&
+          distinctNonBlankTradeCurrencies.any { it != normalizedExpectedCurrency })
+    val isCurrencyConsistent =
+      normalizedExpectedCurrency.isNotEmpty() &&
+        !hasBlankTradeCurrency &&
+        !hasSnapshotCurrencyConflict &&
+        !hasTradeCurrencyConflict
+
+    if (!isCurrencyConsistent) {
+      val currencyDetails =
+        buildString {
+          if (normalizedExpectedCurrency.isEmpty()) {
+            append("ارز پایه حساب مشخص نیست.")
+          } else if (hasBlankTradeCurrency) {
+            append("برخی از معاملات بسته‌شده امروز فاقد ارز پایه ثبت‌شده هستند.")
+          } else {
+            val found =
+              (listOfNotNull(normalizedExpectedCurrency.takeIf { it.isNotEmpty() }, normalizedSnapshotCurrency) +
+                distinctNonBlankTradeCurrencies)
+                .distinct()
+                .joinToString(" / ")
+            append("ناسازگاری ارز پایه ($found) شناسایی شد.")
+          }
+          append(" برای جلوگیری از جمع گمراه‌کننده مبالغ، سود/زیان روزانه و پیش‌بینی ریسک محاسبه نشد.")
+        }
+      incompleteDataWarnings.add(currencyDetails)
+    }
+
+    // Realized daily P&L: sum of netResult only when currencies are homogeneous and valid
+    val dailyNetPnL: Double? =
+      if (isCurrencyConsistent) closedOnTargetDateWithValidNetResult.sumOf { it.netResult!! } else null
+    val realizedDailyLossAmount: Double? =
+      dailyNetPnL?.let { max(0.0, -it) }
 
     val equityStatus =
       when {
@@ -162,7 +218,7 @@ class RuleEvaluationEngine {
     val remainingDailyLossAllowanceAmount: Double?
     val remainingDailyLossAllowancePercent: Double?
 
-    if (hasValidConfirmedEquity) {
+    if (hasValidConfirmedEquity && isCurrencyConsistent && dailyNetPnL != null && realizedDailyLossAmount != null) {
       val equity = dayStartEquity!!
       val lossPct = (realizedDailyLossAmount / equity) * 100.0
       realizedDailyLossPercent = lossPct
@@ -202,26 +258,89 @@ class RuleEvaluationEngine {
       reviewItems.addAll(incompleteDataWarnings)
     }
 
+    // Validate planned numeric parameters & entry/stop-loss/target direction consistency
+    val entryPrice = input.entryPrice
+    val stopLossPrice = input.stopLossPrice
+    val targetPrice = input.targetPrice
+    val hasValidEntryPrice = entryPrice != null && entryPrice.isFinite() && entryPrice > 0.0
+    val hasValidStopPrice = stopLossPrice != null && stopLossPrice.isFinite() && stopLossPrice > 0.0
+
+    if (entryPrice == null) {
+      reviewItems.add("قیمت ورود معامله وارد نشده است؛ برای بررسی جهت حد ضرر و نسبت ریسک به ریوارد باید قیمت ورود معتبر ثبت شود.")
+    } else if (!hasValidEntryPrice) {
+      reviewItems.add("قیمت ورود نامعتبر است؛ باید عددی متناهی و بزرگ‌تر از صفر باشد.")
+    }
+
+    val isStopDirectionValid =
+      if (hasValidEntryPrice && hasValidStopPrice) {
+        when (input.direction) {
+          TradeDirection.LONG -> stopLossPrice!! < entryPrice!!
+          TradeDirection.SHORT -> stopLossPrice!! > entryPrice!!
+        }
+      } else {
+        false
+      }
+
+    if (stopLossPrice == null) {
+      reviewItems.add("قیمت حد ضرر مشخص وارد نشده است؛ بدون قیمت حد ضرر معتبر وضعیت آمادگی کامل (READY) صادر نمی‌شود.")
+    } else if (!hasValidStopPrice) {
+      reviewItems.add("قیمت حد ضرر نامعتبر است؛ باید عددی متناهی و بزرگ‌تر از صفر باشد.")
+    } else if (hasValidEntryPrice && !isStopDirectionValid) {
+      val dirWarning =
+        when (input.direction) {
+          TradeDirection.LONG -> "حد ضرر در معامله خرید (Long) باید پایین‌تر از قیمت ورود باشد."
+          TradeDirection.SHORT -> "حد ضرر در معامله فروش (Short) باید بالاتر از قیمت ورود باشد."
+        }
+      reviewItems.add(dirWarning)
+    }
+
+    if (targetPrice != null) {
+      if (!targetPrice.isFinite() || targetPrice <= 0.0) {
+        reviewItems.add("قیمت حد سود نامعتبر است؛ باید عددی متناهی و بزرگ‌تر از صفر باشد.")
+      } else if (hasValidEntryPrice) {
+        val isTargetDirectionValid =
+          when (input.direction) {
+            TradeDirection.LONG -> targetPrice > entryPrice!!
+            TradeDirection.SHORT -> targetPrice < entryPrice!!
+          }
+        if (!isTargetDirectionValid) {
+          val dirWarning =
+            when (input.direction) {
+              TradeDirection.LONG -> "حد سود در معامله خرید (Long) باید بالاتر از قیمت ورود باشد."
+              TradeDirection.SHORT -> "حد سود در معامله فروش (Short) باید پایین‌تر از قیمت ورود باشد."
+            }
+          reviewItems.add(dirWarning)
+        }
+      }
+    }
+
+    val plannedRiskPct = input.plannedRiskPercent
+    if (plannedRiskPct != null && (!plannedRiskPct.isFinite() || plannedRiskPct <= 0.0 || plannedRiskPct > 100.0)) {
+      reviewItems.add("درصد ریسک برنامه‌ریزی‌شده نامعتبر است؛ باید عددی متناهی بین ۰ تا ۱۰۰ باشد.")
+    }
+
+    val hasRequireStopLossRule = sortedRules.any { it.ruleType == "REQUIRE_STOP_LOSS" }
     for (rule in sortedRules) {
       when (rule.ruleType) {
         "MAX_RISK_PCT" -> {
-          val limit = rule.ruleValue ?: continue
-          if (input.plannedRiskPercent != null && input.plannedRiskPercent > limit) {
+          val limit = rule.ruleValue?.takeIf { it.isFinite() && it > 0.0 } ?: continue
+          if (plannedRiskPct != null && plannedRiskPct.isFinite() && plannedRiskPct > 0.0 && plannedRiskPct > limit) {
             violations.add(
-              "${rule.name}: ریسک برنامه‌ریزی‌شده (${String.format(Locale.US, "%.2f", input.plannedRiskPercent)}٪) از سقف ${limit}٪ بیشتر است."
+              "${rule.name}: ریسک برنامه‌ریزی‌شده (${String.format(Locale.US, "%.2f", plannedRiskPct)}٪) از سقف ${limit}٪ بیشتر است."
             )
           }
         }
         "MIN_RR" -> {
-          val minRR = rule.ruleValue ?: continue
-          if (input.plannedRR != null && input.plannedRR < minRR) {
+          val minRR = rule.ruleValue?.takeIf { it.isFinite() && it > 0.0 } ?: continue
+          val plannedRR = input.plannedRR
+          if (plannedRR != null && plannedRR.isFinite() && plannedRR > 0.0 && plannedRR < minRR) {
             violations.add(
-              "${rule.name}: نسبت R:R (${String.format(Locale.US, "%.2f", input.plannedRR)}) کمتر از حداقل ${minRR} است."
+              "${rule.name}: نسبت R:R (${String.format(Locale.US, "%.2f", plannedRR)}) کمتر از حداقل ${minRR} است."
             )
           }
         }
         "REQUIRE_STOP_LOSS" -> {
-          if (!input.hasDefinedStopLoss) {
+          if (input.hasDefinedStopLoss == ChecklistResponse.NO) {
             violations.add("${rule.name}: حد ضرر مشخص تعریف نشده است.")
           }
         }
@@ -243,7 +362,7 @@ class RuleEvaluationEngine {
         }
         "MAX_DAILY_LOSS_PCT" -> {
           val maxLossLimit = rule.ruleValue?.takeIf { it.isFinite() && it > 0.0 } ?: continue
-          if (hasValidConfirmedEquity && realizedDailyLossExceeded && realizedDailyLossPercent != null) {
+          if (hasValidConfirmedEquity && isCurrencyConsistent && realizedDailyLossExceeded && realizedDailyLossPercent != null) {
             violations.add(
               "${rule.name}: زیان خالص محقق‌شده امروز (${String.format(Locale.US, "%.2f", realizedDailyLossPercent)}٪) به سقف مجاز روزانه (${maxLossLimit}٪) رسیده یا از آن فراتر رفته است."
             )
@@ -259,8 +378,9 @@ class RuleEvaluationEngine {
     var projectedExceedsDailyLimit = false
     var projectedWarningMessage: String? = null
 
-    val plannedRiskPct = input.plannedRiskPercent
     if (hasValidConfirmedEquity &&
+      isCurrencyConsistent &&
+      dailyNetPnL != null &&
       plannedRiskPct != null &&
       plannedRiskPct.isFinite() &&
       plannedRiskPct > 0.0 &&
@@ -283,29 +403,54 @@ class RuleEvaluationEngine {
       }
     }
 
-    // Behavioral flags
-    if (input.recoveringPreviousLoss) {
-      behavioralWarnings.add("نشانه تلاش برای جبران ضرر قبلی (احتمال معامله انتقامی)")
+    // Behavioral flags (require explicit confirmation; UNKNOWN prevents READY)
+    when (input.recoveringPreviousLoss) {
+      ChecklistResponse.YES -> behavioralWarnings.add("نشانه تلاش برای جبران ضرر قبلی (احتمال معامله انتقامی)")
+      ChecklistResponse.UNKNOWN -> reviewItems.add("پرسش «تلاش برای جبران ضرر قبلی» هنوز پاسخ داده نشده است")
+      ChecklistResponse.NO -> Unit
     }
-    if (input.chasingRecentMove) {
-      behavioralWarnings.add("انگیزه ورود صرفاً بر اساس حرکت سریع اخیر قیمت (احتمال FOMO)")
+    when (input.chasingRecentMove) {
+      ChecklistResponse.YES -> behavioralWarnings.add("انگیزه ورود صرفاً بر اساس حرکت سریع اخیر قیمت (احتمال FOMO)")
+      ChecklistResponse.UNKNOWN -> reviewItems.add("پرسش «تعقیب حرکت سریع قیمت» هنوز پاسخ داده نشده است")
+      ChecklistResponse.NO -> Unit
     }
-    if (!input.calmEmotionalState) {
-      behavioralWarnings.add("وضعیت احساسی فعلی برای تصمیم‌گیری آرام مناسب گزارش نشده است")
+    when (input.calmEmotionalState) {
+      ChecklistResponse.NO -> behavioralWarnings.add("وضعیت احساسی فعلی برای تصمیم‌گیری آرام مناسب گزارش نشده است")
+      ChecklistResponse.UNKNOWN -> reviewItems.add("وضعیت احساسی فعلی در چک‌لیست هنوز تأیید نشده است")
+      ChecklistResponse.YES -> Unit
     }
-    if (input.outsideDailyPlan) {
-      behavioralWarnings.add("این معامله خارج از برنامه روزانه طراحی شده است")
+    when (input.outsideDailyPlan) {
+      ChecklistResponse.YES -> behavioralWarnings.add("این معامله خارج از برنامه روزانه طراحی شده است")
+      ChecklistResponse.UNKNOWN -> reviewItems.add("پرسش «خارج از برنامه روزانه» هنوز پاسخ داده نشده است")
+      ChecklistResponse.NO -> Unit
     }
 
-    // Analytical / Devil's Advocate checks
-    if (!input.sizeMatchesCapital) {
-      reviewItems.add("حجم معامله با سرمایه و بودجه ریسک هماهنگ نیست")
+    // Analytical / Devil's Advocate checks (require explicit YES; NO or UNKNOWN prevents READY)
+    when (input.hasDefinedStopLoss) {
+      ChecklistResponse.UNKNOWN -> reviewItems.add("تعریف حد ضرر در چک‌لیست هنوز پاسخ داده نشده است")
+      ChecklistResponse.NO ->
+        if (!hasRequireStopLossRule) {
+          reviewItems.add("معامله بدون تعریف حد ضرر در چک‌لیست ثبت شده است")
+        }
+      ChecklistResponse.YES -> Unit
     }
-    if (!input.checkedOpposingEvidence || input.opposingEvidence.isBlank()) {
-      reviewItems.add("شواهد مخالف فرضیه ورود هنوز ثبت یا بررسی نشده است")
+    when (input.sizeMatchesCapital) {
+      ChecklistResponse.NO -> reviewItems.add("حجم معامله با سرمایه و بودجه ریسک هماهنگ نیست")
+      ChecklistResponse.UNKNOWN -> reviewItems.add("تناسب حجم معامله با سرمایه هنوز تأیید نشده است")
+      ChecklistResponse.YES -> Unit
     }
-    if (!input.alignsWithStrategy) {
-      reviewItems.add("هم‌راستایی کامل با استراتژی مکتوب تأیید نشده است")
+    when (input.checkedOpposingEvidence) {
+      ChecklistResponse.NO -> reviewItems.add("شواهد مخالف فرضیه ورود بررسی نشده است")
+      ChecklistResponse.UNKNOWN -> reviewItems.add("بررسی شواهد مخالف هنوز پاسخ داده نشده است")
+      ChecklistResponse.YES ->
+        if (input.opposingEvidence.isBlank()) {
+          reviewItems.add("متن شواهد مخالف فرضیه ورود هنوز ثبت نشده است")
+        }
+    }
+    when (input.alignsWithStrategy) {
+      ChecklistResponse.NO -> reviewItems.add("هم‌راستایی کامل با استراتژی مکتوب تأیید نشده است")
+      ChecklistResponse.UNKNOWN -> reviewItems.add("پرسش هم‌راستایی با استراتژی مکتوب هنوز پاسخ داده نشده است")
+      ChecklistResponse.YES -> Unit
     }
     if (input.whyFail.isBlank() || input.invalidationCriteria.isBlank()) {
       reviewItems.add("دلیل شکست احتمالی یا شرط ابطال در بخش وکیل شیطان تکمیل نشده است")
@@ -323,7 +468,7 @@ class RuleEvaluationEngine {
     val dailyRisk =
       DailyRiskEvaluation(
         tradingDateKey = targetDateKey,
-        startingEquity = if (hasValidConfirmedEquity) dayStartEquity else dayStartEquity,
+        startingEquity = dayStartEquity,
         startingEquityStatus = equityStatus,
         baseCurrency = baseCurrency,
         dailyMaxLossLimitPercent = dailyMaxLossLimit,
@@ -333,11 +478,12 @@ class RuleEvaluationEngine {
         realizedDailyLossExceeded = realizedDailyLossExceeded,
         remainingDailyLossAllowanceAmount = remainingDailyLossAllowanceAmount,
         remainingDailyLossAllowancePercent = remainingDailyLossAllowancePercent,
-        closedTradesCountToday = closedOnTargetDateWithValidNetResult.size,
+        closedTradesCountToday = if (isCurrencyConsistent) closedOnTargetDateWithValidNetResult.size else 0,
         openedTradesCountToday = openedOnTargetDate.size,
         openTradesCount = openTradesCount,
         draftTradesIgnoredCount = draftTradesIgnoredCount,
         incompleteDataWarnings = incompleteDataWarnings,
+        isCurrencyConsistent = isCurrencyConsistent,
         plannedRiskAmount = plannedRiskAmount,
         projectedDayPnL = projectedDayPnL,
         projectedDailyLossPercent = projectedDailyLossPercent,
@@ -405,7 +551,7 @@ class TiltDetectorEngine {
     // 1. Consecutive losses
     var trailingLosses = 0
     for (t in finalized) {
-      val net = t.netResult ?: break
+      val net = t.netResult?.takeIf { it.isFinite() } ?: break
       if (net < 0.0) trailingLosses++ else break
     }
     if (trailingLosses >= maxConsecutiveLossesThreshold) {
@@ -420,7 +566,8 @@ class TiltDetectorEngine {
     }
 
     // 2. Sudden position size or risk spike
-    val withRisk = finalized.mapNotNull { it.riskPercentage }
+    val withRisk =
+      finalized.mapNotNull { it.riskPercentage?.takeIf { r -> r.isFinite() && r > 0.0 && r <= 100.0 } }
     if (withRisk.size >= 4) {
       val latestRisk = withRisk.first()
       val priorAvg = withRisk.drop(1).take(5).average()
@@ -436,9 +583,9 @@ class TiltDetectorEngine {
       }
     }
 
-    // 3. Repeated rule violations in last 5 trades
+    // 3. Repeated explicit rule violations in last 5 trades (UNKNOWN is excluded)
     val recentFive = finalized.take(5)
-    val violationsCount = recentFive.count { !it.ruleAdherence }
+    val violationsCount = recentFive.count { it.resolvedRuleAdherenceStatus() == RuleAdherenceStatus.VIOLATED }
     if (violationsCount >= 2) {
       signals.add(
         TiltSignal(

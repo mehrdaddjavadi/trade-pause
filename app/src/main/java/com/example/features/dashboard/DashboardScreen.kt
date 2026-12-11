@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.example.core.di.AppContainer
 import com.example.core.designsystem.TradePauseTheme
 import com.example.core.localization.PersianUtils
+import com.example.data.entities.RuleAdherenceStatus
 import com.example.domain.engines.AnalyticsPeriod
 import com.example.ui.components.DisciplineScoreGauge
 import com.example.ui.components.EmptyStateView
@@ -114,8 +115,13 @@ fun DashboardScreen(
       container.analyticsEngine.filterByPeriod(trades, overviewPeriod)
     }
   val periodReport =
-    remember(filteredTrades, overviewPeriod, defaultRiskPct) {
-      container.analyticsEngine.computeReport(filteredTrades, overviewPeriod.labelFa, defaultRiskPct)
+    remember(filteredTrades, overviewPeriod, defaultRiskPct, currentPrefs?.baseCurrency) {
+      container.analyticsEngine.computeReport(
+        trades = filteredTrades,
+        periodLabel = overviewPeriod.labelFa,
+        defaultRiskLimitPct = defaultRiskPct,
+        expectedBaseCurrency = currentPrefs?.baseCurrency,
+      )
     }
 
   val periodCutoff =
@@ -412,7 +418,10 @@ fun DashboardScreen(
           )
         }
         Spacer(modifier = Modifier.height(8.dp))
-        val violationsCount = filteredTrades.count { !it.isDraft && !it.ruleAdherence }
+        val violationsCount =
+          filteredTrades.count {
+            !it.isDraft && it.resolvedRuleAdherenceStatus() == RuleAdherenceStatus.VIOLATED
+          }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           MetricTile(
             label = "نقض قوانین شخصی",
@@ -514,6 +523,11 @@ fun DashboardScreen(
           if (scoreSummary.totalRecordedTrades > 0) {
             Text(
               "پوشش داده ژورنال: ${PersianUtils.formatInt(scoreSummary.evaluatedRiskTrades, numeralStyle)} از ${PersianUtils.formatInt(scoreSummary.totalRecordedTrades, numeralStyle)} معامله با ریسک معتبر (${PersianUtils.formatPercent(scoreSummary.riskDataCoveragePercent, 0, numeralStyle)}) • نامشخص: ${PersianUtils.formatInt(scoreSummary.unknownRiskTrades, numeralStyle)}",
+              style = MaterialTheme.typography.bodySmall,
+              color = TradePauseTheme.colors.secondaryText,
+            )
+            Text(
+              "پایبندی به قوانین: ${PersianUtils.formatInt(scoreSummary.evaluatedRuleTrades, numeralStyle)} معامله ارزیابی‌شده (${PersianUtils.formatInt(scoreSummary.adheredRuleTrades, numeralStyle)} منطبق، ${PersianUtils.formatInt(scoreSummary.violatedRuleTrades, numeralStyle)} نقض) • نامشخص مستثنی‌شده: ${PersianUtils.formatInt(scoreSummary.unknownRuleTrades, numeralStyle)}",
               style = MaterialTheme.typography.bodySmall,
               color = TradePauseTheme.colors.secondaryText,
             )

@@ -69,7 +69,7 @@ fun AnalyticsScreen(
     }
 
   val report =
-    remember(filteredTrades, selectedPeriod, customDaysWindow, defaultRiskPct, dailySnapshots) {
+    remember(filteredTrades, selectedPeriod, customDaysWindow, defaultRiskPct, dailySnapshots, currency) {
       val label =
         if (selectedPeriod == AnalyticsPeriod.CUSTOM) "$customDaysWindow روز اخیر"
         else selectedPeriod.labelFa
@@ -78,17 +78,18 @@ fun AnalyticsScreen(
         periodLabel = label,
         defaultRiskLimitPct = defaultRiskPct,
         dailySnapshots = dailySnapshots,
+        expectedBaseCurrency = currency,
       )
     }
 
   val ddCurrency = report.drawdownCurrency ?: currency
 
   val whatIfReport =
-    remember(filteredTrades, selectedWhatIf, defaultRiskPct, maxDailyTrades) {
+    remember(filteredTrades, selectedWhatIf, defaultRiskPct, maxDailyTrades, currency) {
       when (selectedWhatIf) {
-        0 -> container.analyticsEngine.simulateRespectStopLoss(filteredTrades)
-        1 -> container.analyticsEngine.simulateCapRiskToLimit(filteredTrades, defaultRiskPct)
-        else -> container.analyticsEngine.simulateRespectDailyMaxTrades(filteredTrades, maxDailyTrades)
+        0 -> container.analyticsEngine.simulateRespectStopLoss(filteredTrades, expectedBaseCurrency = currency)
+        1 -> container.analyticsEngine.simulateCapRiskToLimit(filteredTrades, defaultRiskPct, expectedBaseCurrency = currency)
+        else -> container.analyticsEngine.simulateRespectDailyMaxTrades(filteredTrades, maxDailyTrades, expectedBaseCurrency = currency)
       }
     }
 
@@ -135,9 +136,26 @@ fun AnalyticsScreen(
         return@Column
       }
 
-      val hasMixedCurrency =
-        report.drawdownDataStatus == DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY &&
-          report.drawdownCurrency == null
+      val hasMixedCurrency = !report.isCurrencyConsistent
+      val totalNetPnl = report.totalNetPnl
+
+      if (hasMixedCurrency && !report.currencyWarningMessage.isNullOrBlank()) {
+        TradePauseCard(
+          borderColor = TradePauseTheme.colors.warning,
+          modifier = Modifier.testTag("analytics_currency_warning_card"),
+        ) {
+          Text(
+            text = "هشدار ناسازگاری ارز پایه",
+            style = MaterialTheme.typography.titleSmall,
+            color = TradePauseTheme.colors.warning,
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = report.currencyWarningMessage,
+            style = MaterialTheme.typography.bodySmall,
+          )
+        }
+      }
 
       // 12.1 Statistical Metrics
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -157,12 +175,12 @@ fun AnalyticsScreen(
         MetricTile(
           label = "برآیند کل واقعی",
           value =
-            if (hasMixedCurrency) "ارزهای ترکیبی"
-            else PersianUtils.formatMoney(report.totalNetPnl, ddCurrency, 2, numeralStyle, signed = true),
+            if (hasMixedCurrency || totalNetPnl == null) "ارزهای ترکیبی / نامشخص"
+            else PersianUtils.formatMoney(totalNetPnl, ddCurrency, 2, numeralStyle, signed = true),
           accentColor =
             when {
-              hasMixedCurrency -> TradePauseTheme.colors.warning
-              report.totalNetPnl >= 0 -> TradePauseTheme.colors.success
+              hasMixedCurrency || totalNetPnl == null -> TradePauseTheme.colors.warning
+              totalNetPnl >= 0 -> TradePauseTheme.colors.success
               else -> TradePauseTheme.colors.danger
             },
           modifier = Modifier.weight(1f),
@@ -358,13 +376,23 @@ fun AnalyticsScreen(
         Text(whatIfReport.scenarioTitle, style = MaterialTheme.typography.titleSmall)
         Text(whatIfReport.explanation, style = MaterialTheme.typography.bodySmall, color = TradePauseTheme.colors.secondaryText)
         Spacer(modifier = Modifier.height(8.dp))
-        Text(
-          "واقعی: ${PersianUtils.formatMoney(whatIfReport.actualNetPnl, ddCurrency, 2, numeralStyle, signed = true)}  |  شبیه‌سازی فرضی: ${
-            PersianUtils.formatMoney(whatIfReport.hypotheticalNetPnl, ddCurrency, 2, numeralStyle, signed = true)
-          }",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.primary,
-        )
+        val actualWhatIf = whatIfReport.actualNetPnl
+        val hypotheticalWhatIf = whatIfReport.hypotheticalNetPnl
+        if (!whatIfReport.isCalculable || actualWhatIf == null || hypotheticalWhatIf == null) {
+          Text(
+            text = whatIfReport.unavailableReason ?: "شبیه‌سازی برای این بازه قابل محاسبه نیست.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TradePauseTheme.colors.warning,
+          )
+        } else {
+          Text(
+            "واقعی: ${PersianUtils.formatMoney(actualWhatIf, ddCurrency, 2, numeralStyle, signed = true)}  |  شبیه‌سازی فرضی: ${
+              PersianUtils.formatMoney(hypotheticalWhatIf, ddCurrency, 2, numeralStyle, signed = true)
+            }",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
         Spacer(modifier = Modifier.height(4.dp))
         Text(whatIfReport.disclaimer, style = MaterialTheme.typography.labelSmall, color = TradePauseTheme.colors.secondaryText)
       }

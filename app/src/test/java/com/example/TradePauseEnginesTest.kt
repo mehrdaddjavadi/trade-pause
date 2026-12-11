@@ -6,10 +6,12 @@ import com.example.core.localization.PersianUtils
 import com.example.data.entities.AssessmentAnswerEntity
 import com.example.data.entities.BehavioralAssessmentEntity
 import com.example.data.entities.DailyEquitySnapshotEntity
+import com.example.data.entities.RuleAdherenceStatus
 import com.example.data.entities.StopLossStatus
 import com.example.data.entities.TradeEntity
 import com.example.data.entities.TradingRuleEntity
 import com.example.domain.engines.AnalyticsEngine
+import com.example.domain.engines.ChecklistResponse
 import com.example.domain.engines.DrawdownDataStatus
 import com.example.domain.engines.DrawdownMethod
 import com.example.domain.engines.MarketCategory
@@ -614,7 +616,7 @@ class TradePauseEnginesTest {
     assertEquals(3, report.totalTrades)
     assertEquals(2, report.winningTrades)
     assertEquals(1, report.losingTrades)
-    assertEquals(200.0, report.totalNetPnl, 1e-6)
+    assertEquals(200.0, report.totalNetPnl ?: Double.NaN, 1e-6)
     assertEquals(5.0, report.profitFactor ?: 0.0, 1e-6) // 250 / 50
     assertEquals(DrawdownDataStatus.COMPLETE_EQUITY_CURVE, report.drawdownDataStatus)
     assertEquals(50.0, report.maxDrawdownAmount ?: 0.0, 1e-6)
@@ -622,7 +624,7 @@ class TradePauseEnginesTest {
 
     val whatIfCap = analyticsEngine.simulateCapRiskToLimit(sampleTrades, 1.0)
     assertEquals(1, whatIfCap.affectedTradesCount)
-    assertEquals(110.0, whatIfCap.hypotheticalNetPnl, 1e-6) // 100 - 50 + (150 * 1.0 / 2.5)
+    assertEquals(110.0, whatIfCap.hypotheticalNetPnl ?: Double.NaN, 1e-6) // 100 - 50 + (150 * 1.0 / 2.5)
   }
 
   @Test
@@ -634,7 +636,11 @@ class TradePauseEnginesTest {
       )
     val res =
       ruleEngine.evaluatePreTrade(
-        input = PreTradeChecklistInput(hasDefinedStopLoss = false, plannedRiskPercent = 2.5),
+        input =
+          PreTradeChecklistInput(
+            hasDefinedStopLoss = ChecklistResponse.NO,
+            plannedRiskPercent = 2.5,
+          ),
         activeRules = rules,
         allTrades = emptyList(),
         dayStartEquity = 1000.0,
@@ -661,11 +667,18 @@ class TradePauseEnginesTest {
 
   private fun readyChecklist(plannedRiskPct: Double? = 1.0) =
     PreTradeChecklistInput(
-      hasDefinedStopLoss = true,
-      sizeMatchesCapital = true,
-      checkedOpposingEvidence = true,
-      alignsWithStrategy = true,
-      calmEmotionalState = true,
+      chasingRecentMove = ChecklistResponse.NO,
+      recoveringPreviousLoss = ChecklistResponse.NO,
+      hasDefinedStopLoss = ChecklistResponse.YES,
+      sizeMatchesCapital = ChecklistResponse.YES,
+      checkedOpposingEvidence = ChecklistResponse.YES,
+      alignsWithStrategy = ChecklistResponse.YES,
+      calmEmotionalState = ChecklistResponse.YES,
+      outsideDailyPlan = ChecklistResponse.NO,
+      direction = TradeDirection.LONG,
+      entryPrice = 100.0,
+      stopLossPrice = 95.0,
+      targetPrice = 115.0,
       plannedRiskPercent = plannedRiskPct,
       whyFail = "Market reverses",
       opposingEvidence = "Resistance overhead",
@@ -707,7 +720,7 @@ class TradePauseEnginesTest {
       )
     assertEquals(ReadinessStatus.RULE_VIOLATION, res.status)
     assertTrue(res.dailyRisk.realizedDailyLossExceeded)
-    assertEquals(-40.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(-40.0, res.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(4.0, res.dailyRisk.realizedDailyLossPercent ?: 0.0, 1e-6)
     assertEquals(0.0, res.dailyRisk.remainingDailyLossAllowanceAmount ?: -1.0, 1e-6)
     assertEquals(1, res.violatedRuleNames.size)
@@ -737,7 +750,7 @@ class TradePauseEnginesTest {
       )
     assertEquals(ReadinessStatus.READY, res.status)
     assertFalse(res.dailyRisk.realizedDailyLossExceeded)
-    assertEquals(-2.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(-2.0, res.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(0.2, res.dailyRisk.realizedDailyLossPercent ?: 0.0, 1e-6)
     assertEquals(28.0, res.dailyRisk.remainingDailyLossAllowanceAmount ?: 0.0, 1e-6)
     assertTrue(res.violatedRuleNames.isEmpty())
@@ -766,7 +779,7 @@ class TradePauseEnginesTest {
         targetDateKey = "2026-12-10",
         timeZone = utc,
       )
-    assertEquals(-20.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(-20.0, res.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(2.0, res.dailyRisk.realizedDailyLossPercent ?: 0.0, 1e-6)
     assertEquals(4, res.dailyRisk.closedTradesCountToday)
     assertFalse(res.dailyRisk.realizedDailyLossExceeded)
@@ -784,7 +797,7 @@ class TradePauseEnginesTest {
         targetDateKey = "2026-12-10",
         timeZone = utc,
       )
-    assertEquals(30.0, netPositiveRes.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(30.0, netPositiveRes.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(0.0, netPositiveRes.dailyRisk.realizedDailyLossPercent ?: -1.0, 1e-6)
   }
 
@@ -806,7 +819,7 @@ class TradePauseEnginesTest {
         targetDateKey = "2026-12-10",
         timeZone = utc,
       )
-    assertEquals(-35.0, todayRes.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(-35.0, todayRes.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(3.5, todayRes.dailyRisk.realizedDailyLossPercent ?: 0.0, 1e-6)
     assertEquals(1, todayRes.dailyRisk.closedTradesCountToday)
     assertEquals(0, todayRes.dailyRisk.openedTradesCountToday)
@@ -823,7 +836,7 @@ class TradePauseEnginesTest {
         targetDateKey = "2026-12-09",
         timeZone = utc,
       )
-    assertEquals(0.0, yesterdayRes.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0.0, yesterdayRes.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(0, yesterdayRes.dailyRisk.closedTradesCountToday)
     assertEquals(1, yesterdayRes.dailyRisk.openedTradesCountToday)
   }
@@ -846,7 +859,7 @@ class TradePauseEnginesTest {
         targetDateKey = "2026-12-10",
         timeZone = utc,
       )
-    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(0, res.dailyRisk.closedTradesCountToday)
     assertEquals(1, res.dailyRisk.openedTradesCountToday)
     assertEquals(1, res.dailyRisk.openTradesCount)
@@ -872,7 +885,7 @@ class TradePauseEnginesTest {
         targetDateKey = "2026-12-10",
         timeZone = utc,
       )
-    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(0, res.dailyRisk.closedTradesCountToday)
     assertEquals(1, res.dailyRisk.draftTradesIgnoredCount)
     assertFalse(res.dailyRisk.realizedDailyLossExceeded)
@@ -897,7 +910,7 @@ class TradePauseEnginesTest {
         targetDateKey = "2026-12-10",
         timeZone = utc,
       )
-    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(0, res.dailyRisk.closedTradesCountToday)
     assertEquals(1, res.dailyRisk.incompleteDataWarnings.size)
     assertEquals(ReadinessStatus.NEEDS_REVIEW, res.status)
@@ -1029,7 +1042,7 @@ class TradePauseEnginesTest {
         targetDateKey = "2026-12-10",
         timeZone = tehranTz,
       )
-    assertEquals(-25.0, day10.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(-25.0, day10.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(1, day10.dailyRisk.closedTradesCountToday)
     assertFalse(day10.dailyRisk.realizedDailyLossExceeded)
 
@@ -1043,7 +1056,7 @@ class TradePauseEnginesTest {
         targetDateKey = "2026-12-11",
         timeZone = tehranTz,
       )
-    assertEquals(-40.0, day11.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(-40.0, day11.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(1, day11.dailyRisk.closedTradesCountToday)
     assertTrue(day11.dailyRisk.realizedDailyLossExceeded)
   }
@@ -1070,7 +1083,7 @@ class TradePauseEnginesTest {
         targetDateKey = "2026-12-10",
         timeZone = utc,
       )
-    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL ?: Double.NaN, 1e-6)
     assertEquals(0, res.dailyRisk.closedTradesCountToday)
     assertFalse(res.dailyRisk.realizedDailyLossExceeded)
     assertEquals(2, res.dailyRisk.incompleteDataWarnings.size)
@@ -1217,10 +1230,10 @@ class TradePauseEnginesTest {
     assertNull(emotionDim.score)
     assertEquals(0, emotionDim.evidenceCount)
 
-    // LOSS_RESPONSE: 1 loss trade (t1) followed by t2 (which adhered to rules and had missing risk) -> 100%, evidence = 1
+    // LOSS_RESPONSE: t2 has missing riskPercentage -> transition has insufficient evidence and MUST be excluded (null, 0)
     val lossDim = profiles.first { it.dimension == BehavioralDimension.LOSS_RESPONSE }
-    assertEquals(100, lossDim.observedTradeScore)
-    assertEquals(1, lossDim.observedEvidenceCount)
+    assertNull(lossDim.observedTradeScore)
+    assertEquals(0, lossDim.observedEvidenceCount)
   }
 
   // Scoring Test 5: Empty COMPLETED assessment & weight normalization across partial subscores
@@ -1555,7 +1568,7 @@ class TradePauseEnginesTest {
       )
     val multiReport = analyticsEngine.computeReport(multiPeak, "کل", 1.0)
     assertEquals(90.0, multiReport.cumulativePnlDrawdownAmount ?: 0.0, 1e-6)
-    assertEquals(50.0, multiReport.totalNetPnl, 1e-6)
+    assertEquals(50.0, multiReport.totalNetPnl ?: Double.NaN, 1e-6)
   }
 
   private fun makeTrade(
@@ -1565,6 +1578,8 @@ class TradePauseEnginesTest {
     balAfter: Double?,
     time: Long,
     adhered: Boolean = true,
+    adherenceStatus: RuleAdherenceStatus = if (adhered) RuleAdherenceStatus.ADHERED else RuleAdherenceStatus.VIOLATED,
+    currency: String = "USDT",
   ) =
     TradeEntity(
       id = id,
@@ -1584,7 +1599,9 @@ class TradePauseEnginesTest {
       entryDate = time,
       emotionalState = "آرام و متمرکز",
       entryRationale = "Test",
-      ruleAdherence = adhered,
+      ruleAdherence = adherenceStatus == RuleAdherenceStatus.ADHERED,
+      ruleAdherenceStatus = adherenceStatus.name,
+      baseCurrency = currency,
       isDraft = false,
       createdAt = time,
       updatedAt = time,

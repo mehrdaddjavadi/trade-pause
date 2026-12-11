@@ -1,5 +1,10 @@
 package com.example.features.onboarding
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -59,11 +64,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.core.designsystem.TradePausePalette
 import com.example.core.designsystem.TradePauseTheme
@@ -85,6 +92,7 @@ fun OnboardingScreen(
   var step by remember { mutableIntStateOf(0) } // 0..9 (10 steps)
   val totalSteps = 10
   val scope = rememberCoroutineScope()
+  val context = LocalContext.current
 
   // Legal checkboxes - explicitly unchecked by default
   var termsAccepted by remember { mutableStateOf(false) }
@@ -106,7 +114,60 @@ fun OnboardingScreen(
   var maxDailyTradesInput by remember { mutableStateOf("3") }
   var dailyReminder by remember { mutableStateOf(false) }
   var disciplineReminder by remember { mutableStateOf(false) }
+  var reminderPermissionNote by remember { mutableStateOf<String?>(null) }
+  var pendingReminderType by remember { mutableStateOf<String?>(null) }
   var isSaving by remember { mutableStateOf(false) }
+
+  val notificationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      val pending = pendingReminderType
+      pendingReminderType = null
+      if (granted) {
+        reminderPermissionNote = null
+        if (pending == "DAILY") dailyReminder = true
+        if (pending == "DISCIPLINE") disciplineReminder = true
+      } else {
+        reminderPermissionNote =
+          "مجوز اعلان اندروید داده نشد؛ می‌توانید بعداً از تنظیمات گوشی و برنامه آن را فعال کنید."
+      }
+    }
+
+  fun toggleReminderWithPermission(type: String, enabled: Boolean) {
+    if (!enabled) {
+      if (type == "DAILY") dailyReminder = false else disciplineReminder = false
+      return
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val granted =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+          PackageManager.PERMISSION_GRANTED
+      if (!granted) {
+        pendingReminderType = type
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        return
+      }
+    }
+    if (type == "DAILY") dailyReminder = true else disciplineReminder = true
+  }
+
+  val parsedBalance =
+    if (balanceInput.isBlank()) null else PersianUtils.parseLocalizedDouble(balanceInput)
+  val parsedRisk = PersianUtils.parseLocalizedDouble(riskPctInput)
+  val parsedDailyLoss = PersianUtils.parseLocalizedDouble(dailyLossInput)
+  val parsedMaxTrades = PersianUtils.parseLocalizedInt(maxDailyTradesInput)
+
+  val step8ValidationError =
+    when {
+      balanceInput.isNotBlank() && (parsedBalance == null || !parsedBalance.isFinite() || parsedBalance <= 0.0) ->
+        "موجودی پیش‌فرض در صورت وارد شدن باید عددی متناهی و بزرگ‌تر از صفر باشد."
+      parsedRisk == null || !parsedRisk.isFinite() || parsedRisk < 0.1 || parsedRisk > 20.0 ->
+        "درصد ریسک پیش‌فرض باید بین ۰.۱ تا ۲۰ درصد باشد."
+      parsedDailyLoss == null || !parsedDailyLoss.isFinite() || parsedDailyLoss < 0.5 || parsedDailyLoss > 50.0 ->
+        "سقف زیان روزانه باید بین ۰.۵ تا ۵۰ درصد باشد."
+      parsedMaxTrades == null || parsedMaxTrades !in 1..50 ->
+        "حداکثر تعداد معامله روزانه باید بین ۱ تا ۵۰ باشد."
+      else -> null
+    }
 
   // Auto-advance splash (Step 0) briefly
   LaunchedEffect(step) {
@@ -241,9 +302,11 @@ fun OnboardingScreen(
               preferredMarket = selectedMarket,
               onMarketChange = { selectedMarket = it },
               dailyReminder = dailyReminder,
-              onDailyReminderChange = { dailyReminder = it },
+              onDailyReminderChange = { toggleReminderWithPermission("DAILY", it) },
               disciplineReminder = disciplineReminder,
-              onDisciplineReminderChange = { disciplineReminder = it },
+              onDisciplineReminderChange = { toggleReminderWithPermission("DISCIPLINE", it) },
+              validationError = step8ValidationError,
+              reminderNote = reminderPermissionNote,
             )
           9 -> CompletionStep()
         }
@@ -266,31 +329,28 @@ fun OnboardingScreen(
         }
 
         val canProceed =
-          if (step == 6) termsAccepted && privacyAccepted && disclaimerAccepted else true
+          when (step) {
+            6 -> termsAccepted && privacyAccepted && disclaimerAccepted
+            8 -> step8ValidationError == null
+            else -> true
+          }
 
         Button(
           onClick = {
             if (step < 9) {
               step += 1
-            } else if (!isSaving) {
+            } else if (!isSaving && step8ValidationError == null) {
               isSaving = true
               scope.launch {
-                val parsedBalance = PersianUtils.parseLocalizedDouble(balanceInput)
-                val parsedRisk =
-                  (PersianUtils.parseLocalizedDouble(riskPctInput) ?: 1.0).coerceIn(0.1, 20.0)
-                val parsedDailyLoss =
-                  (PersianUtils.parseLocalizedDouble(dailyLossInput) ?: 3.0).coerceIn(0.5, 50.0)
-                val parsedMaxTrades =
-                  (PersianUtils.parseLocalizedInt(maxDailyTradesInput) ?: 3).coerceIn(1, 50)
                 repository.completeOnboardingAndSeedDefaults(
                   market = selectedMarket,
                   experience = selectedExperience,
                   style = selectedStyle,
                   baseCurrency = baseCurrency,
                   defaultBalance = parsedBalance,
-                  defaultRiskPercent = parsedRisk,
-                  dailyMaxLossPercent = parsedDailyLoss,
-                  maxDailyTrades = parsedMaxTrades,
+                  defaultRiskPercent = parsedRisk ?: 1.0,
+                  dailyMaxLossPercent = parsedDailyLoss ?: 3.0,
+                  maxDailyTrades = parsedMaxTrades ?: 3,
                   dailyReflectionReminder = dailyReminder,
                   weeklyReviewReminder = false,
                   learningReminder = false,
@@ -310,6 +370,7 @@ fun OnboardingScreen(
             text =
               when (step) {
                 6 -> if (canProceed) "تأیید و ادامه" else "هر ۳ مورد را تأیید کنید"
+                8 -> if (canProceed) "ادامه" else "مقادیر معتبر وارد کنید"
                 9 -> stringResource(id = R.string.onboarding_enter_btn)
                 else -> "ادامه"
               }
@@ -591,6 +652,8 @@ private fun TradingConfigStep(
   onDailyReminderChange: (Boolean) -> Unit,
   disciplineReminder: Boolean,
   onDisciplineReminderChange: (Boolean) -> Unit,
+  validationError: String? = null,
+  reminderNote: String? = null,
 ) {
   val currencies = listOf("USDT", "USD", "IRT", "EUR")
   val markets = listOf("رمزارز", "فارکس", "بورس", "چند بازار")
@@ -650,6 +713,10 @@ private fun TradingConfigStep(
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
       )
+      validationError?.let { err ->
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(err, style = MaterialTheme.typography.labelSmall, color = TradePauseTheme.colors.danger)
+      }
       Spacer(modifier = Modifier.height(10.dp))
       Text("بازار ترجیحی", style = MaterialTheme.typography.titleSmall)
       Spacer(modifier = Modifier.height(6.dp))
@@ -677,6 +744,10 @@ private fun TradingConfigStep(
       ) {
         Text("یادآور انضباط معاملاتی", style = MaterialTheme.typography.bodyMedium)
         Switch(checked = disciplineReminder, onCheckedChange = onDisciplineReminderChange)
+      }
+      reminderNote?.let { note ->
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(note, style = MaterialTheme.typography.labelSmall, color = TradePauseTheme.colors.warning)
       }
     }
   }

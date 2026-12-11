@@ -47,7 +47,7 @@ import com.example.data.entities.TradingRuleEntity
     DailyEquitySnapshotEntity::class,
     ChecklistRunEntity::class,
   ],
-  version = 5,
+  version = 6,
   exportSchema = false,
 )
 abstract class TradePauseDatabase : RoomDatabase() {
@@ -132,6 +132,25 @@ abstract class TradePauseDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_5_6 =
+      object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE `trades` ADD COLUMN `ruleAdherenceStatus` TEXT NOT NULL DEFAULT 'UNKNOWN'"
+          )
+          db.execSQL(
+            """
+            UPDATE `trades`
+            SET `ruleAdherenceStatus` = CASE
+              WHEN `ruleAdherence` = 0 THEN 'VIOLATED'
+              WHEN `isDraft` = 0 AND `ruleAdherence` = 1 THEN 'ADHERED'
+              ELSE 'UNKNOWN'
+            END
+            """.trimIndent()
+          )
+        }
+      }
+
     fun getInstance(context: Context): TradePauseDatabase {
       return instance
         ?: synchronized(this) {
@@ -141,7 +160,13 @@ abstract class TradePauseDatabase : RoomDatabase() {
                 TradePauseDatabase::class.java,
                 "tradepause.db",
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+              .addMigrations(
+                MIGRATION_1_2,
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5,
+                MIGRATION_5_6,
+              )
               .build()
               .also { instance = it }
         }

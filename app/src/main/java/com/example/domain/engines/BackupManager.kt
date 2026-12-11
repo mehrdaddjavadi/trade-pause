@@ -25,6 +25,7 @@ import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.io.File
+import java.util.UUID
 
 @JsonClass(generateAdapter = true)
 data class BackupPreferencesDto(
@@ -93,6 +94,12 @@ data class BackupValidationResult(
 
 class BackupManager(private val context: Context) {
 
+  companion object {
+    const val CURRENT_BACKUP_SCHEMA_VERSION = 3
+    const val MAX_ATTACHMENT_BYTES = 10L * 1024L * 1024L
+    const val MAX_ATTACHMENT_BASE64_LENGTH = ((MAX_ATTACHMENT_BYTES * 4L) / 3L) + 64L
+  }
+
   private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
   private val adapter = moshi.adapter(BackupPayload::class.java).indent("  ")
 
@@ -121,7 +128,7 @@ class BackupManager(private val context: Context) {
         val base64 =
           runCatching {
             val file = File(att.localUri)
-            if (file.exists() && file.length() <= 10L * 1024L * 1024L) {
+            if (file.exists() && file.length() in 1L..MAX_ATTACHMENT_BYTES) {
               Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
             } else {
               null
@@ -132,7 +139,7 @@ class BackupManager(private val context: Context) {
 
     val payload =
       BackupPayload(
-        backupSchemaVersion = 2,
+        backupSchemaVersion = CURRENT_BACKUP_SCHEMA_VERSION,
         appVersion = appVersion,
         contentVersion = contentVersion,
         exportedAt = System.currentTimeMillis(),
@@ -199,7 +206,7 @@ class BackupManager(private val context: Context) {
     val errors = mutableListOf<String>()
     val warnings = mutableListOf<String>()
 
-    if (parsed.backupSchemaVersion !in 1..2) {
+    if (parsed.backupSchemaVersion !in 1..CURRENT_BACKUP_SCHEMA_VERSION) {
       errors.add("نسخه طرح پشتیبان (${parsed.backupSchemaVersion}) توسط این نسخه پشتیبانی نمی‌شود.")
     }
     if (parsed.exportedAt <= 0L) {
@@ -219,7 +226,13 @@ class BackupManager(private val context: Context) {
 
     val missingImages = parsed.attachments.count { it.imageBase64.isNullOrBlank() }
     if (missingImages > 0) {
-      warnings.add("$missingImages پیوست فاقد داده تصویر درون‌فایلی است.")
+      warnings.add("$missingImages پیوست فاقد داده تصویر درون‌فایلی است و هنگام بازیابی نادیده گرفته می‌شود.")
+    }
+
+    val oversizedImages =
+      parsed.attachments.count { !it.imageBase64.isNullOrBlank() && it.imageBase64.length > MAX_ATTACHMENT_BASE64_LENGTH }
+    if (oversizedImages > 0) {
+      warnings.add("$oversizedImages پیوست بیش از سقف مجاز ۱۰ مگابایت است و بازیابی نخواهد شد.")
     }
 
     val summary =
@@ -275,15 +288,42 @@ class BackupManager(private val context: Context) {
     )
   }
 
-  fun restoreAttachmentImageFile(attachmentId: String, fileName: String, base64Data: String?): String? {
-    if (base64Data.isNullOrBlank()) return null
+  fun isWithinBase64SizeBound(base64Data: String?): Boolean {
+    if (base64Data.isNullOrBlank()) return false
+    return base64Data.length.toLong() <= MAX_ATTACHMENT_BASE64_LENGTH
+  }
+
+  fun restoreAttachmentImageFileToDir(
+    targetDir: File,
+    attachmentId: String,
+    fileName: String,
+    base64Data: String?,
+  ): File? {
+    if (!isWithinBase64SizeBound(base64Data)) return null
+    val raw = base64Data ?: return null
     return runCatching {
-      val dir = File(context.filesDir, "trade_charts").apply { mkdirs() }
-      val safeExt = fileName.substringAfterLast('.', "jpg").take(5)
-      val outFile = File(dir, "chart_${attachmentId}.$safeExt")
-      val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+      if (!targetDir.exists()) targetDir.mkdirs()
+      val safeId =
+        attachmentId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank {
+          UUID.randomUUID().toString()
+        }
+      val safeExt =
+        fileName.substringAfterLast('.', "jpg")
+          .replace(Regex("[^A-Za-z0-9]"), "")
+          .take(5)
+          .ifBlank { "jpg" }
+      val bytes = Base64.decode(raw, Base64.DEFAULT)
+      if (bytes.isEmpty() || bytes.size.toLong() > MAX_ATTACHMENT_BYTES) {
+        return@runCatching null
+      }
+      val outFile = File(targetDir, "chart_${safeId}.$safeExt")
       outFile.writeBytes(bytes)
-      outFile.absolutePath
+      if (outFile.exists() && outFile.length() > 0L) outFile else null
     }.getOrNull()
+  }
+
+  fun restoreAttachmentImageFile(attachmentId: String, fileName: String, base64Data: String?): String? {
+    val dir = File(context.filesDir, "trade_charts").apply { mkdirs() }
+    return restoreAttachmentImageFileToDir(dir, attachmentId, fileName, base64Data)?.absolutePath
   }
 }
