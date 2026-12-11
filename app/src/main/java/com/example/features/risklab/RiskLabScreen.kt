@@ -11,15 +11,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,12 +35,14 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.core.di.AppContainer
 import com.example.core.designsystem.TradePauseTheme
+import com.example.core.di.AppContainer
 import com.example.core.localization.NumeralStyle
 import com.example.core.localization.PersianUtils
 import com.example.domain.engines.MarketCategory
@@ -54,7 +64,9 @@ fun RiskLabScreen(
   val numeralStyle = prefs?.numeralStyle ?: NumeralStyle.PERSIAN
   val currency = prefs?.baseCurrency ?: "USDT"
 
-  val maxRiskRule = rules.firstOrNull { it.enabled && it.ruleType == "MAX_RISK_PCT" }?.ruleValue ?: (prefs?.defaultRiskPercent ?: 2.0)
+  val maxRiskRule =
+    rules.firstOrNull { it.enabled && it.ruleType == "MAX_RISK_PCT" }?.ruleValue
+      ?: (prefs?.defaultRiskPercent ?: 2.0)
   val minRrRule = rules.firstOrNull { it.enabled && it.ruleType == "MIN_RR" }?.ruleValue ?: 1.5
 
   var market by remember { mutableStateOf(MarketCategory.CRYPTO) }
@@ -70,25 +82,26 @@ fun RiskLabScreen(
   var slippageStr by remember { mutableStateOf("0.05") }
   var multiplierStr by remember { mutableStateOf("1") }
   var conversionStr by remember { mutableStateOf("1") }
+  var showContractFields by remember { mutableStateOf(false) }
 
-  // Scenario simulator slider: +/- % stop distance or risk multiplier
+  // Scenario simulator slider: risk/size multiplier
   var simRiskScale by remember { mutableFloatStateOf(1.0f) }
 
   val baseInput =
     RiskCalculationInput(
       market = market,
       direction = direction,
-      accountBalance = PersianUtils.parseLocalizedDouble(balanceStr),
-      riskPercentage = PersianUtils.parseLocalizedDouble(riskPctStr),
-      entryPrice = PersianUtils.parseLocalizedDouble(entryStr),
-      stopLossPrice = PersianUtils.parseLocalizedDouble(stopStr),
-      targetPrice = PersianUtils.parseLocalizedDouble(targetStr),
-      manualPositionSize = PersianUtils.parseLocalizedDouble(manualSizeStr),
-      leverage = PersianUtils.parseLocalizedDouble(leverageStr) ?: 1.0,
-      feeRatePercent = PersianUtils.parseLocalizedDouble(feeStr) ?: 0.0,
-      slippagePercent = PersianUtils.parseLocalizedDouble(slippageStr) ?: 0.0,
-      contractMultiplier = PersianUtils.parseLocalizedDouble(multiplierStr) ?: 1.0,
-      currencyConversionRate = PersianUtils.parseLocalizedDouble(conversionStr) ?: 1.0,
+      accountBalance = parseOptionalNumeric(balanceStr),
+      riskPercentage = parseOptionalNumeric(riskPctStr),
+      entryPrice = parseOptionalNumeric(entryStr),
+      stopLossPrice = parseOptionalNumeric(stopStr),
+      targetPrice = parseOptionalNumeric(targetStr),
+      manualPositionSize = parseOptionalNumeric(manualSizeStr),
+      leverage = parseRequiredNumeric(leverageStr),
+      feeRatePercent = parseCostPercentNumeric(feeStr),
+      slippagePercent = parseCostPercentNumeric(slippageStr),
+      contractMultiplier = parseRequiredNumeric(multiplierStr),
+      currencyConversionRate = parseRequiredNumeric(conversionStr),
     )
 
   val result =
@@ -98,19 +111,24 @@ fun RiskLabScreen(
 
   val simulatedResult =
     remember(baseInput, simRiskScale, maxRiskRule, minRrRule) {
-      val scaledRisk = (baseInput.riskPercentage ?: 1.0) * simRiskScale.toDouble()
-      container.riskCalculatorEngine.calculate(
-        baseInput.copy(riskPercentage = scaledRisk, manualPositionSize = null),
-        maxRiskRule,
-        minRrRule,
-      )
+      val simInput =
+        if (baseInput.manualPositionSize != null) {
+          baseInput.copy(manualPositionSize = baseInput.manualPositionSize * simRiskScale.toDouble())
+        } else {
+          val baseRisk = baseInput.riskPercentage
+          baseInput.copy(
+            riskPercentage = baseRisk?.let { it * simRiskScale.toDouble() },
+            manualPositionSize = null,
+          )
+        }
+      container.riskCalculatorEngine.calculate(simInput, maxRiskRule, minRrRule)
     }
 
   Scaffold(
     topBar = {
       TradePauseTopBar(
         title = "آزمایشگاه ریسک",
-        subtitle = "محاسبه‌گر اندازه پوزیشن و شبیه‌ساز سناریو",
+        subtitle = "محاسبه‌گر اندازه پوزیشن با لحاظ کارمزد و اسلیپیج",
         onBackClick = onBack,
       )
     }
@@ -148,7 +166,7 @@ fun RiskLabScreen(
           OutlinedTextField(
             value = riskPctStr,
             onValueChange = { riskPctStr = it },
-            label = { Text("ریسک مجاز (٪)") },
+            label = { Text("بودجه ریسک (٪)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("risk_pct_input"),
@@ -175,7 +193,7 @@ fun RiskLabScreen(
           OutlinedTextField(
             value = targetStr,
             onValueChange = { targetStr = it },
-            label = { Text("حد سود") },
+            label = { Text("حد سود (اختیاری)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("risk_target_input"),
@@ -189,7 +207,7 @@ fun RiskLabScreen(
             label = { Text("حجم دستی (اختیاری)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("risk_manual_size_input"),
           )
           OutlinedTextField(
             value = leverageStr,
@@ -197,7 +215,7 @@ fun RiskLabScreen(
             label = { Text("اهرم") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("risk_leverage_input"),
           )
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -208,18 +226,25 @@ fun RiskLabScreen(
             label = { Text("کارمزد یک‌طرفه (٪)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("risk_fee_input"),
           )
           OutlinedTextField(
             value = slippageStr,
             onValueChange = { slippageStr = it },
-            label = { Text("اسلیپیج تخمینی (٪)") },
+            label = { Text("اسلیپیج یک‌طرفه (٪)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("risk_slippage_input"),
           )
         }
-        if (market == MarketCategory.FOREX) {
+        Text(
+          text = "کارمزد و اسلیپیج به‌صورت درصد یک‌طرفه در ورود و خروج (بر مبنای قیمت ورود و قیمت خروج) محاسبه می‌شوند.",
+          style = MaterialTheme.typography.labelSmall,
+          color = TradePauseTheme.colors.secondaryText,
+          modifier = Modifier.padding(top = 4.dp),
+        )
+
+        if (market == MarketCategory.FOREX || showContractFields) {
           Spacer(modifier = Modifier.height(8.dp))
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
@@ -228,7 +253,7 @@ fun RiskLabScreen(
               label = { Text("ضریب قرارداد") },
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
               singleLine = true,
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).testTag("risk_multiplier_input"),
             )
             OutlinedTextField(
               value = conversionStr,
@@ -236,24 +261,56 @@ fun RiskLabScreen(
               label = { Text("نرخ تبدیل ارز") },
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
               singleLine = true,
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).testTag("risk_conversion_input"),
             )
+          }
+        } else {
+          TextButton(onClick = { showContractFields = true }) {
+            Text("تنظیم ضریب قرارداد و نرخ تبدیل ارز")
           }
         }
       }
 
       if (!result.isValid) {
-        TradePauseCard(borderColor = TradePauseTheme.colors.danger) {
-          Text(
-            text = result.errorMessage ?: "ورودی نامعتبر",
-            style = MaterialTheme.typography.titleSmall,
-            color = TradePauseTheme.colors.danger,
-          )
+        TradePauseCard(
+          borderColor = TradePauseTheme.colors.danger,
+          modifier = Modifier.testTag("risk_error_card"),
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Outlined.ErrorOutline,
+              contentDescription = "خطای ورودی",
+              tint = TradePauseTheme.colors.danger,
+              modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = result.errorMessage ?: "ورودی نامعتبر است.",
+              style = MaterialTheme.typography.titleSmall,
+              color = TradePauseTheme.colors.danger,
+            )
+          }
         }
       } else {
         if (result.warnings.isNotEmpty()) {
-          TradePauseCard(borderColor = TradePauseTheme.colors.warning) {
-            Text("هشدارهای مدیریت ریسک", style = MaterialTheme.typography.titleSmall, color = TradePauseTheme.colors.warning)
+          TradePauseCard(
+            borderColor = TradePauseTheme.colors.warning,
+            modifier = Modifier.testTag("risk_warnings_card"),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = Icons.Outlined.WarningAmber,
+                contentDescription = "هشدار مدیریت ریسک",
+                tint = TradePauseTheme.colors.warning,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                "هشدارهای مدیریت ریسک",
+                style = MaterialTheme.typography.titleSmall,
+                color = TradePauseTheme.colors.warning,
+              )
+            }
             Spacer(modifier = Modifier.height(4.dp))
             result.warnings.forEach { w ->
               Text("• $w", style = MaterialTheme.typography.bodySmall)
@@ -261,71 +318,207 @@ fun RiskLabScreen(
           }
         }
 
+        // Row 1: Position Size & Specified Risk Budget
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           MetricTile(
-            label = "حجم پیشنهادی (واحد)",
+            label = if (result.isManualPositionSize) "حجم دستی (واحد)" else "حجم پیشنهادی (واحد)",
             value = PersianUtils.formatNumber(result.calculatedPositionUnits, 4, numeralStyle),
+            subtitle = "ارزش اسمی: ${PersianUtils.formatMoney(result.positionNotionalValue, currency, 2, numeralStyle)}",
             modifier = Modifier.weight(1f),
           )
           MetricTile(
-            label = "مقدار ریسک مالی",
-            value = PersianUtils.formatMoney(result.monetaryRisk, currency, 2, numeralStyle),
+            label = "بودجه ریسک مشخص‌شده",
+            value =
+              result.riskBudget?.let { PersianUtils.formatMoney(it, currency, 2, numeralStyle) }
+                ?: "تعریف‌نشده",
             accentColor = TradePauseTheme.colors.warning,
+            subtitle =
+              if (result.isManualPositionSize) "حالت حجم دستی فعال است"
+              else "مبنای محاسبه اندازه پوزیشن",
             modifier = Modifier.weight(1f),
           )
         }
 
+        // Row 2: Stop-Loss Net Loss & Effective Risk %
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           MetricTile(
-            label = "سود خالص تخمینی",
-            value = PersianUtils.formatMoney(result.netPotentialProfit, currency, 2, numeralStyle, signed = true),
-            accentColor = TradePauseTheme.colors.success,
-            modifier = Modifier.weight(1f),
-          )
-          MetricTile(
-            label = "زیان خالص تخمینی",
+            label = "زیان خالص تخمینی در حد ضرر",
             value = PersianUtils.formatMoney(-result.netPotentialLoss, currency, 2, numeralStyle),
             accentColor = TradePauseTheme.colors.danger,
+            subtitle = "زیان ناخالص: ${PersianUtils.formatMoney(-result.potentialGrossLoss, currency, 2, numeralStyle)}",
+            modifier = Modifier.weight(1f),
+          )
+          MetricTile(
+            label = "درصد ریسک مؤثر (خالص)",
+            value = PersianUtils.formatPercent(result.effectiveRiskPercent, 2, numeralStyle),
+            accentColor =
+              if (result.effectiveRiskPercent > maxRiskRule) TradePauseTheme.colors.danger
+              else TradePauseTheme.colors.warning,
+            subtitle = "سقف قانون شخصی: ${PersianUtils.formatPercent(maxRiskRule, 2, numeralStyle)}",
             modifier = Modifier.weight(1f),
           )
         }
 
+        // Row 3: Target Gross & Net Profit
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           MetricTile(
-            label = "نسبت R:R",
-            value = result.riskToRewardRatio?.let { PersianUtils.formatNumber(it, 2, numeralStyle) } ?: "—",
+            label = "سود ناخالص تخمینی در هدف",
+            value =
+              if (result.hasTarget) {
+                PersianUtils.formatMoney(result.potentialGrossProfit, currency, 2, numeralStyle, signed = true)
+              } else {
+                "—"
+              },
             accentColor = TradePauseTheme.colors.info,
+            subtitle = if (result.hasTarget) "پیش از کسر هزینه خروج" else "حد سود وارد نشده است",
             modifier = Modifier.weight(1f),
           )
           MetricTile(
-            label = "مارجین تخمینی",
-            value = result.estimatedMarginRequired?.let { PersianUtils.formatMoney(it, currency, 2, numeralStyle) } ?: "—",
-            accentColor = MaterialTheme.colorScheme.primary,
+            label = "سود خالص تخمینی در هدف",
+            value =
+              if (result.hasTarget) {
+                PersianUtils.formatMoney(result.netPotentialProfit, currency, 2, numeralStyle, signed = true)
+              } else {
+                "—"
+              },
+            accentColor =
+              if (!result.hasTarget || result.netPotentialProfit > 0.0) TradePauseTheme.colors.success
+              else TradePauseTheme.colors.danger,
+            subtitle = if (result.hasTarget) "پس از کارمزد و اسلیپیج هدف" else "حد سود وارد نشده است",
             modifier = Modifier.weight(1f),
           )
         }
 
-        TradePauseCard {
-          Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Text("جزئیات برآورد هزینه و مفروضات", style = MaterialTheme.typography.titleSmall)
-            StatusBadge(text = "محاسبه برآوردی", color = TradePauseTheme.colors.info)
-          }
-          Spacer(modifier = Modifier.height(6.dp))
-          Text(
-            "کارمزد رفت‌وبرگشت تخمینی: ${PersianUtils.formatMoney(result.estimatedFees, currency, 2, numeralStyle)} | اسلیپیج تخمینی: ${
-              PersianUtils.formatMoney(result.estimatedSlippageCost, currency, 2, numeralStyle)
-            }",
-            style = MaterialTheme.typography.bodySmall,
+        // Row 4: Net R:R & Required Margin
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          MetricTile(
+            label = "نسبت R:R خالص",
+            value =
+              result.netRiskToRewardRatio?.let { PersianUtils.formatNumber(it, 2, numeralStyle) }
+                ?: if (result.hasTarget) "نامعتبر" else "—",
+            accentColor = TradePauseTheme.colors.info,
+            subtitle =
+              result.grossRiskToRewardRatio?.let {
+                "R:R ناخالص: ${PersianUtils.formatNumber(it, 2, numeralStyle)}"
+              } ?: if (result.hasTarget) "سود خالص مثبت نیست" else "نیازمند حد سود",
+            modifier = Modifier.weight(1f),
           )
-          Spacer(modifier = Modifier.height(4.dp))
-          Text(result.assumptionsNote, style = MaterialTheme.typography.labelSmall, color = TradePauseTheme.colors.secondaryText)
+          MetricTile(
+            label = "مارجین تخمینی مورد نیاز",
+            value =
+              result.estimatedMarginRequired?.let {
+                PersianUtils.formatMoney(it, currency, 2, numeralStyle)
+              } ?: "—",
+            accentColor = MaterialTheme.colorScheme.primary,
+            subtitle = "تأثیر اهرم بدون مدل لیکوییدیشن",
+            modifier = Modifier.weight(1f),
+          )
         }
 
-        // 10.3 Scenario Simulator
+        // Detailed Breakdown Card
+        TradePauseCard {
+          Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("جزئیات ناخالص، خالص و هزینه‌های معاملاتی", style = MaterialTheme.typography.titleSmall)
+            StatusBadge(text = "محاسبه برآوردی", color = TradePauseTheme.colors.info)
+          }
+          Spacer(modifier = Modifier.height(10.dp))
+
+          Text(
+            "سناریوی حد ضرر (ورود + خروج در حد ضرر)",
+            style = MaterialTheme.typography.labelLarge,
+            color = TradePauseTheme.colors.danger,
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          BreakdownRow(
+            label = "زیان ناخالص فاصله قیمت",
+            value = PersianUtils.formatMoney(-result.potentialGrossLoss, currency, 2, numeralStyle),
+          )
+          BreakdownRow(
+            label = "کارمزد تخمینی در حد ضرر",
+            value = PersianUtils.formatMoney(result.estimatedFeesAtStop, currency, 2, numeralStyle),
+          )
+          BreakdownRow(
+            label = "اسلیپیج تخمینی در حد ضرر",
+            value = PersianUtils.formatMoney(result.estimatedSlippageAtStop, currency, 2, numeralStyle),
+          )
+          BreakdownRow(
+            label = "جمع هزینه‌های معاملاتی حد ضرر",
+            value =
+              PersianUtils.formatMoney(
+                result.estimatedFeesAtStop + result.estimatedSlippageAtStop,
+                currency,
+                2,
+                numeralStyle,
+              ),
+          )
+          BreakdownRow(
+            label = "زیان خالص کل در حد ضرر",
+            value = PersianUtils.formatMoney(-result.netPotentialLoss, currency, 2, numeralStyle),
+            valueColor = TradePauseTheme.colors.danger,
+          )
+
+          if (result.hasTarget) {
+            HorizontalDivider(
+              modifier = Modifier.padding(vertical = 8.dp),
+              color = TradePauseTheme.colors.divider,
+            )
+            Text(
+              "سناریوی حد سود (ورود + خروج در حد سود)",
+              style = MaterialTheme.typography.labelLarge,
+              color = TradePauseTheme.colors.success,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            BreakdownRow(
+              label = "سود ناخالص فاصله قیمت",
+              value = PersianUtils.formatMoney(result.potentialGrossProfit, currency, 2, numeralStyle, signed = true),
+            )
+            BreakdownRow(
+              label = "کارمزد تخمینی در حد سود",
+              value = PersianUtils.formatMoney(result.estimatedFeesAtTarget, currency, 2, numeralStyle),
+            )
+            BreakdownRow(
+              label = "اسلیپیج تخمینی در حد سود",
+              value = PersianUtils.formatMoney(result.estimatedSlippageAtTarget, currency, 2, numeralStyle),
+            )
+            BreakdownRow(
+              label = "جمع هزینه‌های معاملاتی حد سود",
+              value =
+                PersianUtils.formatMoney(
+                  result.estimatedFeesAtTarget + result.estimatedSlippageAtTarget,
+                  currency,
+                  2,
+                  numeralStyle,
+                ),
+            )
+            BreakdownRow(
+              label = "سود خالص کل در حد سود",
+              value = PersianUtils.formatMoney(result.netPotentialProfit, currency, 2, numeralStyle, signed = true),
+              valueColor =
+                if (result.netPotentialProfit > 0.0) TradePauseTheme.colors.success
+                else TradePauseTheme.colors.danger,
+            )
+          }
+
+          HorizontalDivider(
+            modifier = Modifier.padding(vertical = 8.dp),
+            color = TradePauseTheme.colors.divider,
+          )
+          Text(
+            result.assumptionsNote,
+            style = MaterialTheme.typography.labelSmall,
+            color = TradePauseTheme.colors.secondaryText,
+          )
+        }
+
+        // Scenario Simulator
         TradePauseCard {
           Text("شبیه‌ساز سناریوی ریسک", style = MaterialTheme.typography.titleMedium)
           Text(
-            "ضریب تغییر ریسک: ${PersianUtils.formatNumber(simRiskScale.toDouble(), 2, numeralStyle)}x (ریسک معادل: ${
+            "ضریب تغییر اندازه/ریسک: ${PersianUtils.formatNumber(simRiskScale.toDouble(), 2, numeralStyle)}x (ریسک مؤثر: ${
               PersianUtils.formatPercent(simulatedResult.effectiveRiskPercent, 2, numeralStyle)
             })",
             style = MaterialTheme.typography.bodySmall,
@@ -337,10 +530,20 @@ fun RiskLabScreen(
             valueRange = 0.25f..3.0f,
           )
           if (simulatedResult.isValid) {
+            val profitText =
+              if (simulatedResult.hasTarget) {
+                " | سود خالص = ${
+                  PersianUtils.formatMoney(simulatedResult.netPotentialProfit, currency, 2, numeralStyle, signed = true)
+                }"
+              } else {
+                ""
+              }
             Text(
-              "در این سناریو: حجم = ${PersianUtils.formatNumber(simulatedResult.calculatedPositionUnits, 4, numeralStyle)} | سود خالص = ${
-                PersianUtils.formatMoney(simulatedResult.netPotentialProfit, currency, 2, numeralStyle)
-              } | زیان خالص = ${PersianUtils.formatMoney(-simulatedResult.netPotentialLoss, currency, 2, numeralStyle)}",
+              "در این سناریو: حجم = ${
+                PersianUtils.formatNumber(simulatedResult.calculatedPositionUnits, 4, numeralStyle)
+              }$profitText | زیان خالص = ${
+                PersianUtils.formatMoney(-simulatedResult.netPotentialLoss, currency, 2, numeralStyle)
+              }",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.primary,
             )
@@ -350,4 +553,46 @@ fun RiskLabScreen(
       Spacer(modifier = Modifier.height(16.dp))
     }
   }
+}
+
+@Composable
+private fun BreakdownRow(
+  label: String,
+  value: String,
+  valueColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodySmall,
+      color = TradePauseTheme.colors.secondaryText,
+    )
+    Text(
+      text = value,
+      style = MaterialTheme.typography.bodySmall,
+      color = valueColor,
+    )
+  }
+}
+
+private fun parseOptionalNumeric(raw: String): Double? {
+  val trimmed = raw.trim()
+  if (trimmed.isEmpty()) return null
+  return PersianUtils.parseLocalizedDouble(trimmed) ?: Double.NaN
+}
+
+private fun parseRequiredNumeric(raw: String): Double {
+  val trimmed = raw.trim()
+  if (trimmed.isEmpty()) return Double.NaN
+  return PersianUtils.parseLocalizedDouble(trimmed) ?: Double.NaN
+}
+
+private fun parseCostPercentNumeric(raw: String): Double {
+  val trimmed = raw.trim()
+  if (trimmed.isEmpty()) return 0.0
+  return PersianUtils.parseLocalizedDouble(trimmed) ?: Double.NaN
 }
