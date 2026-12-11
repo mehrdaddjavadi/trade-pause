@@ -12,6 +12,7 @@ import com.example.data.entities.BehavioralAssessmentEntity
 import com.example.data.entities.BehavioralIndicatorEntity
 import com.example.data.entities.BookmarkEntity
 import com.example.data.entities.CooldownRecordEntity
+import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.LearningProgressEntity
 import com.example.data.entities.LegalAcceptanceEntity
 import com.example.data.entities.LocalUserProfileEntity
@@ -229,4 +230,25 @@ interface LearningDao {
 
   @Query("DELETE FROM bookmarks WHERE id = :id")
   suspend fun deleteBookmark(id: String)
+}
+
+@Dao
+interface DailyEquityDao {
+  @Query("SELECT * FROM daily_equity_snapshots ORDER BY tradingDate DESC")
+  fun observeAllSnapshots(): Flow<List<DailyEquitySnapshotEntity>>
+
+  @Query("SELECT * FROM daily_equity_snapshots WHERE tradingDate = :tradingDate LIMIT 1")
+  fun observeSnapshotForDate(tradingDate: String): Flow<DailyEquitySnapshotEntity?>
+
+  @Query("SELECT * FROM daily_equity_snapshots WHERE tradingDate = :tradingDate LIMIT 1")
+  suspend fun getSnapshotForDateOnce(tradingDate: String): DailyEquitySnapshotEntity?
+
+  @Query("SELECT * FROM daily_equity_snapshots ORDER BY tradingDate DESC")
+  suspend fun getAllSnapshotsOnce(): List<DailyEquitySnapshotEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertSnapshot(snapshot: DailyEquitySnapshotEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAll(snapshots: List<DailyEquitySnapshotEntity>)
 }

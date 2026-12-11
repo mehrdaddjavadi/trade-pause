@@ -269,3 +269,14 @@ data class ActivityRecordEntity(
   val metadata: String,
   val timestamp: Long,
 )
+
+@JsonClass(generateAdapter = true)
+@Entity(tableName = "daily_equity_snapshots")
+data class DailyEquitySnapshotEntity(
+  @PrimaryKey val tradingDate: String, // YYYY-MM-DD local calendar date
+  val startingEquity: Double,
+  val baseCurrency: String,
+  val isConfirmed: Boolean = true,
+  val createdAt: Long,
+  val updatedAt: Long,
+)

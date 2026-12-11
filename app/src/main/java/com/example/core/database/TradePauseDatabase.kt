@@ -4,8 +4,11 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.dao.AssessmentDao
 import com.example.data.dao.CooldownAndActivityDao
+import com.example.data.dao.DailyEquityDao
 import com.example.data.dao.LearningDao
 import com.example.data.dao.ProfileAndLegalDao
 import com.example.data.dao.TradeDao
@@ -16,6 +19,7 @@ import com.example.data.entities.BehavioralAssessmentEntity
 import com.example.data.entities.BehavioralIndicatorEntity
 import com.example.data.entities.BookmarkEntity
 import com.example.data.entities.CooldownRecordEntity
+import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.LearningProgressEntity
 import com.example.data.entities.LegalAcceptanceEntity
 import com.example.data.entities.LocalUserProfileEntity
@@ -39,8 +43,9 @@ import com.example.data.entities.TradingRuleEntity
     LearningProgressEntity::class,
     BookmarkEntity::class,
     ActivityRecordEntity::class,
+    DailyEquitySnapshotEntity::class,
   ],
-  version = 1,
+  version = 2,
   exportSchema = false,
 )
 abstract class TradePauseDatabase : RoomDatabase() {
@@ -50,9 +55,29 @@ abstract class TradePauseDatabase : RoomDatabase() {
   abstract fun tradeDao(): TradeDao
   abstract fun cooldownAndActivityDao(): CooldownAndActivityDao
   abstract fun learningDao(): LearningDao
+  abstract fun dailyEquityDao(): DailyEquityDao
 
   companion object {
     @Volatile private var instance: TradePauseDatabase? = null
+
+    val MIGRATION_1_2 =
+      object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `daily_equity_snapshots` (
+              `tradingDate` TEXT NOT NULL,
+              `startingEquity` REAL NOT NULL,
+              `baseCurrency` TEXT NOT NULL,
+              `isConfirmed` INTEGER NOT NULL,
+              `createdAt` INTEGER NOT NULL,
+              `updatedAt` INTEGER NOT NULL,
+              PRIMARY KEY(`tradingDate`)
+            )
+            """.trimIndent()
+          )
+        }
+      }
 
     fun getInstance(context: Context): TradePauseDatabase {
       return instance
@@ -63,6 +88,7 @@ abstract class TradePauseDatabase : RoomDatabase() {
                 TradePauseDatabase::class.java,
                 "tradepause.db",
               )
+              .addMigrations(MIGRATION_1_2)
               .build()
               .also { instance = it }
         }

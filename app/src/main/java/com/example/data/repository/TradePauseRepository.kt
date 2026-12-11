@@ -13,6 +13,7 @@ import com.example.data.entities.BehavioralAssessmentEntity
 import com.example.data.entities.BehavioralIndicatorEntity
 import com.example.data.entities.BookmarkEntity
 import com.example.data.entities.CooldownRecordEntity
+import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.LearningProgressEntity
 import com.example.data.entities.LegalAcceptanceEntity
 import com.example.data.entities.LocalUserProfileEntity
@@ -50,6 +51,7 @@ class TradePauseRepository(
   private val tradeDao = db.tradeDao()
   private val cooldownActivityDao = db.cooldownAndActivityDao()
   private val learningDao = db.learningDao()
+  private val dailyEquityDao = db.dailyEquityDao()
 
   val preferencesFlow: Flow<AppPreferencesState> = prefsRepo.preferencesFlow
   val profileFlow: Flow<LocalUserProfileEntity?> = profileDao.observeProfile()
@@ -67,6 +69,10 @@ class TradePauseRepository(
   val activitiesFlow: Flow<List<ActivityRecordEntity>> = cooldownActivityDao.observeRecentActivities()
   val learningProgressFlow: Flow<List<LearningProgressEntity>> = learningDao.observeAllProgress()
   val bookmarksFlow: Flow<List<BookmarkEntity>> = learningDao.observeBookmarks()
+  val dailyEquitySnapshotsFlow: Flow<List<DailyEquitySnapshotEntity>> = dailyEquityDao.observeAllSnapshots()
+
+  fun observeDailyEquitySnapshot(tradingDate: String): Flow<DailyEquitySnapshotEntity?> =
+    dailyEquityDao.observeSnapshotForDate(tradingDate)
 
   fun observeTrade(tradeId: String): Flow<TradeEntity?> = tradeDao.observeTrade(tradeId)
   fun observePlanForTrade(tradeId: String): Flow<TradePlanEntity?> = tradeDao.observePlanForTrade(tradeId)
@@ -323,6 +329,38 @@ class TradePauseRepository(
     }
   }
 
+  suspend fun confirmDailyStartingEquity(
+    tradingDate: String,
+    startingEquity: Double,
+    baseCurrency: String,
+    nowMillis: Long = System.currentTimeMillis(),
+  ): DailyEquitySnapshotEntity {
+    require(startingEquity.isFinite() && startingEquity > 0.0) {
+      "Starting equity must be finite and positive."
+    }
+    val existing = dailyEquityDao.getSnapshotForDateOnce(tradingDate)
+    val snapshot =
+      DailyEquitySnapshotEntity(
+        tradingDate = tradingDate,
+        startingEquity = startingEquity,
+        baseCurrency = baseCurrency,
+        isConfirmed = true,
+        createdAt = existing?.createdAt ?: nowMillis,
+        updatedAt = nowMillis,
+      )
+    dailyEquityDao.upsertSnapshot(snapshot)
+    logActivity(
+      type = "DAILY_EQUITY_CONFIRMED",
+      entityId = tradingDate,
+      titleFa = "تأیید سرمایه شروع روز ($tradingDate)",
+      metadata = "$startingEquity $baseCurrency",
+    )
+    return snapshot
+  }
+
+  suspend fun getDailyStartingEquitySnapshot(tradingDate: String): DailyEquitySnapshotEntity? =
+    dailyEquityDao.getSnapshotForDateOnce(tradingDate)
+
   suspend fun deleteTrade(tradeId: String, symbol: String) {
     val attachments = tradeDao.getAllAttachmentsOnce().filter { it.tradeId == tradeId }
     withContext(Dispatchers.IO) {
@@ -447,6 +485,7 @@ class TradePauseRepository(
         learningProgress = learningDao.getAllProgressOnce(),
         bookmarks = learningDao.getAllBookmarksOnce(),
         activities = cooldownActivityDao.getAllActivitiesOnce(),
+        dailyEquitySnapshots = dailyEquityDao.getAllSnapshotsOnce(),
       )
     }
 
@@ -506,6 +545,13 @@ class TradePauseRepository(
         }
         if (payload.activities.isNotEmpty()) {
           cooldownActivityDao.insertActivities(payload.activities)
+        }
+        val validSnapshots =
+          payload.dailyEquitySnapshots.filter {
+            it.tradingDate.isNotBlank() && it.startingEquity.isFinite() && it.startingEquity > 0.0
+          }
+        if (validSnapshots.isNotEmpty()) {
+          dailyEquityDao.insertAll(validSnapshots)
         }
       }
 

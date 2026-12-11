@@ -621,8 +621,9 @@ class TradePauseEnginesTest {
       ruleEngine.evaluatePreTrade(
         input = PreTradeChecklistInput(hasDefinedStopLoss = false, plannedRiskPercent = 2.5),
         activeRules = rules,
-        todayTrades = emptyList(),
-        recentClosedTrades = emptyList(),
+        allTrades = emptyList(),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
       )
     assertEquals(ReadinessStatus.RULE_VIOLATION, res.status)
     assertEquals(2, res.violatedRuleNames.size)
@@ -636,6 +637,429 @@ class TradePauseEnginesTest {
     val tilt = tiltEngine.evaluateTilt(lossTrades, maxConsecutiveLossesThreshold = 2, maxDailyTradesThreshold = 5, defaultCooldownMinutes = 30)
     assertTrue(tilt.hasTiltWarning)
     assertTrue(tilt.signals.any { it.title.contains("توالی ضرر") })
+  }
+
+  private fun dailyLossRule(limitPct: Double = 3.0) =
+    listOf(
+      TradingRuleEntity("r_daily", "سقف زیان روزانه", "", "MAX_DAILY_LOSS_PCT", limitPct, "", true, 1, 1, 0L, 0L)
+    )
+
+  private fun readyChecklist(plannedRiskPct: Double? = 1.0) =
+    PreTradeChecklistInput(
+      hasDefinedStopLoss = true,
+      sizeMatchesCapital = true,
+      checkedOpposingEvidence = true,
+      alignsWithStrategy = true,
+      calmEmotionalState = true,
+      plannedRiskPercent = plannedRiskPct,
+      whyFail = "Market reverses",
+      opposingEvidence = "Resistance overhead",
+      invalidationCriteria = "Close below 95",
+    )
+
+  private fun utcTimestamp(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int = 0): Long {
+    val cal =
+      java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+        set(java.util.Calendar.YEAR, year)
+        set(java.util.Calendar.MONTH, month - 1)
+        set(java.util.Calendar.DAY_OF_MONTH, day)
+        set(java.util.Calendar.HOUR_OF_DAY, hour)
+        set(java.util.Calendar.MINUTE, minute)
+        set(java.util.Calendar.SECOND, second)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }
+    return cal.timeInMillis
+  }
+
+  // Daily Loss Test 1: Actual realized loss exceeding daily limit (even when planned risk was smaller)
+  @Test
+  fun dailyLoss_realizedLossExceedingLimit_triggersRuleViolation() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val entryTs = utcTimestamp(2026, 12, 10, 8, 0)
+    val exitTs = utcTimestamp(2026, 12, 10, 10, 0)
+    // Planned risk was only 1%, but slippage/gap caused a -40 loss on 1000 equity = 4% > 3% limit
+    val trade = makeTrade("t1", net = -40.0, risk = 1.0, balAfter = 960.0, time = entryTs).copy(exitDate = exitTs)
+
+    val res =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 0.5),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(trade),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertEquals(ReadinessStatus.RULE_VIOLATION, res.status)
+    assertTrue(res.dailyRisk.realizedDailyLossExceeded)
+    assertEquals(-40.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(4.0, res.dailyRisk.realizedDailyLossPercent ?: 0.0, 1e-6)
+    assertEquals(0.0, res.dailyRisk.remainingDailyLossAllowanceAmount ?: -1.0, 1e-6)
+    assertEquals(1, res.violatedRuleNames.size)
+  }
+
+  // Daily Loss Test 2: Planned risk exceeds limit while actual realized loss remains below it
+  @Test
+  fun dailyLoss_plannedRiskExceedsLimitButRealizedLossBelow_doesNotTriggerViolation() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val entry1 = utcTimestamp(2026, 12, 10, 8, 0)
+    val exit1 = utcTimestamp(2026, 12, 10, 9, 0)
+    val entry2 = utcTimestamp(2026, 12, 10, 10, 0)
+    val exit2 = utcTimestamp(2026, 12, 10, 11, 0)
+    // Planned risks add up to 4% (>3%), yet actual realized loss is only -2 (0.2%)
+    val t1 = makeTrade("t1", net = -1.0, risk = 2.0, balAfter = 999.0, time = entry1).copy(exitDate = exit1)
+    val t2 = makeTrade("t2", net = -1.0, risk = 2.0, balAfter = 998.0, time = entry2).copy(exitDate = exit2)
+
+    val res =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 1.0),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(t1, t2),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertEquals(ReadinessStatus.READY, res.status)
+    assertFalse(res.dailyRisk.realizedDailyLossExceeded)
+    assertEquals(-2.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0.2, res.dailyRisk.realizedDailyLossPercent ?: 0.0, 1e-6)
+    assertEquals(28.0, res.dailyRisk.remainingDailyLossAllowanceAmount ?: 0.0, 1e-6)
+    assertTrue(res.violatedRuleNames.isEmpty())
+  }
+
+  // Daily Loss Test 3: Multiple profitable and losing trades on the same day
+  @Test
+  fun dailyLoss_multipleWinningAndLosingTradesSameDay_netsAllRealizedTrades() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val t1 = makeTrade("t1", net = 30.0, risk = 1.0, balAfter = 1030.0, time = utcTimestamp(2026, 12, 10, 7, 0))
+      .copy(exitDate = utcTimestamp(2026, 12, 10, 8, 0))
+    val t2 = makeTrade("t2", net = -50.0, risk = 2.0, balAfter = 980.0, time = utcTimestamp(2026, 12, 10, 9, 0))
+      .copy(exitDate = utcTimestamp(2026, 12, 10, 10, 0))
+    val t3 = makeTrade("t3", net = 10.0, risk = 1.0, balAfter = 990.0, time = utcTimestamp(2026, 12, 10, 11, 0))
+      .copy(exitDate = utcTimestamp(2026, 12, 10, 12, 0))
+    val t4 = makeTrade("t4", net = -10.0, risk = 1.0, balAfter = 980.0, time = utcTimestamp(2026, 12, 10, 13, 0))
+      .copy(exitDate = utcTimestamp(2026, 12, 10, 14, 0))
+
+    val res =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 0.5),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(t1, t2, t3, t4),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertEquals(-20.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(2.0, res.dailyRisk.realizedDailyLossPercent ?: 0.0, 1e-6)
+    assertEquals(4, res.dailyRisk.closedTradesCountToday)
+    assertFalse(res.dailyRisk.realizedDailyLossExceeded)
+
+    // When net P&L for the day is positive, realized daily loss is 0%
+    val t5 = makeTrade("t5", net = 50.0, risk = 1.0, balAfter = 1030.0, time = utcTimestamp(2026, 12, 10, 15, 0))
+      .copy(exitDate = utcTimestamp(2026, 12, 10, 16, 0))
+    val netPositiveRes =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 1.0),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(t1, t2, t3, t4, t5),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertEquals(30.0, netPositiveRes.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0.0, netPositiveRes.dailyRisk.realizedDailyLossPercent ?: -1.0, 1e-6)
+  }
+
+  // Daily Loss Test 4: Trades closed today but entered on a previous day
+  @Test
+  fun dailyLoss_tradeEnteredYesterdayAndClosedToday_countsInTodaysRealizedPnL() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val yesterdayEntry = utcTimestamp(2026, 12, 9, 20, 0)
+    val todayExit = utcTimestamp(2026, 12, 10, 9, 30)
+    val swingTrade = makeTrade("swing", net = -35.0, risk = 2.0, balAfter = 965.0, time = yesterdayEntry).copy(exitDate = todayExit)
+
+    val todayRes =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 0.5),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(swingTrade),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertEquals(-35.0, todayRes.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(3.5, todayRes.dailyRisk.realizedDailyLossPercent ?: 0.0, 1e-6)
+    assertEquals(1, todayRes.dailyRisk.closedTradesCountToday)
+    assertEquals(0, todayRes.dailyRisk.openedTradesCountToday)
+    assertTrue(todayRes.dailyRisk.realizedDailyLossExceeded)
+
+    // Yesterday should have 0 realized P&L from this trade since it closed on 2026-12-10
+    val yesterdayRes =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 0.5),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(swingTrade),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-09",
+        timeZone = utc,
+      )
+    assertEquals(0.0, yesterdayRes.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0, yesterdayRes.dailyRisk.closedTradesCountToday)
+    assertEquals(1, yesterdayRes.dailyRisk.openedTradesCountToday)
+  }
+
+  // Daily Loss Test 5: Trades entered today but still open
+  @Test
+  fun dailyLoss_openTradeEnteredToday_isNotCountedAsRealizedPnL() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val openTrade =
+      makeTrade("open1", net = 0.0, risk = 2.0, balAfter = null, time = utcTimestamp(2026, 12, 10, 9, 0))
+        .copy(exitPrice = null, netResult = null, exitDate = null)
+
+    val res =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 1.0),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(openTrade),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0, res.dailyRisk.closedTradesCountToday)
+    assertEquals(1, res.dailyRisk.openedTradesCountToday)
+    assertEquals(1, res.dailyRisk.openTradesCount)
+    assertTrue(res.dailyRisk.incompleteDataWarnings.isEmpty())
+    assertEquals(ReadinessStatus.READY, res.status)
+  }
+
+  // Daily Loss Test 6: Draft trades are ignored
+  @Test
+  fun dailyLoss_draftTrades_areCompletelyIgnored() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val draftLoss =
+      makeTrade("draft1", net = -500.0, risk = 5.0, balAfter = 500.0, time = utcTimestamp(2026, 12, 10, 8, 0))
+        .copy(exitDate = utcTimestamp(2026, 12, 10, 9, 0), isDraft = true)
+
+    val res =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 1.0),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(draftLoss),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0, res.dailyRisk.closedTradesCountToday)
+    assertEquals(1, res.dailyRisk.draftTradesIgnoredCount)
+    assertFalse(res.dailyRisk.realizedDailyLossExceeded)
+    assertEquals(ReadinessStatus.READY, res.status)
+  }
+
+  // Daily Loss Test 7: Missing netResult on closed trade
+  @Test
+  fun dailyLoss_closedTradeMissingNetResult_isExcludedAndReportedIncomplete() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val missingNet =
+      makeTrade("missing_net", net = 0.0, risk = 1.0, balAfter = null, time = utcTimestamp(2026, 12, 10, 8, 0))
+        .copy(exitDate = utcTimestamp(2026, 12, 10, 9, 0), netResult = null)
+
+    val res =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 1.0),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(missingNet),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0, res.dailyRisk.closedTradesCountToday)
+    assertEquals(1, res.dailyRisk.incompleteDataWarnings.size)
+    assertEquals(ReadinessStatus.NEEDS_REVIEW, res.status)
+  }
+
+  // Daily Loss Test 8: Missing or unconfirmed starting equity
+  @Test
+  fun dailyLoss_missingOrUnconfirmedStartingEquity_returnsNeedsReviewWithoutFabricatingViolation() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val bigLoss =
+      makeTrade("t1", net = -200.0, risk = 2.0, balAfter = 800.0, time = utcTimestamp(2026, 12, 10, 8, 0))
+        .copy(exitDate = utcTimestamp(2026, 12, 10, 9, 0))
+
+    val missingRes =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 1.0),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(bigLoss),
+        dayStartEquity = null,
+        isStartingEquityConfirmed = false,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertEquals(ReadinessStatus.NEEDS_REVIEW, missingRes.status)
+    assertNull(missingRes.dailyRisk.realizedDailyLossPercent)
+    assertNull(missingRes.dailyRisk.projectedDailyLossPercent)
+    assertFalse(missingRes.dailyRisk.realizedDailyLossExceeded)
+    assertTrue(missingRes.violatedRuleNames.isEmpty())
+
+    // Unconfirmed prefill suggestion (e.g. defaultBalance passed with isStartingEquityConfirmed = false) must NOT be treated as confirmed!
+    val unconfirmedRes =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 1.0),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(bigLoss),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = false,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertEquals(ReadinessStatus.NEEDS_REVIEW, unconfirmedRes.status)
+    assertNull(unconfirmedRes.dailyRisk.realizedDailyLossPercent)
+    assertFalse(unconfirmedRes.dailyRisk.realizedDailyLossExceeded)
+  }
+
+  // Daily Loss Test 9: Zero, negative, or non-finite starting equity
+  @Test
+  fun dailyLoss_zeroOrNegativeStartingEquity_returnsNeedsReviewAndDoesNotDivideByZero() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val lossTrade =
+      makeTrade("t1", net = -50.0, risk = 1.0, balAfter = null, time = utcTimestamp(2026, 12, 10, 8, 0))
+        .copy(exitDate = utcTimestamp(2026, 12, 10, 9, 0))
+
+    listOf(0.0, -500.0, Double.NaN, Double.POSITIVE_INFINITY).forEach { invalidEq ->
+      val res =
+        ruleEngine.evaluatePreTrade(
+          input = readyChecklist(plannedRiskPct = 1.0),
+          activeRules = dailyLossRule(3.0),
+          allTrades = listOf(lossTrade),
+          dayStartEquity = invalidEq,
+          isStartingEquityConfirmed = true,
+          targetDateKey = "2026-12-10",
+          timeZone = utc,
+        )
+      assertEquals(ReadinessStatus.NEEDS_REVIEW, res.status)
+      assertNull(res.dailyRisk.realizedDailyLossPercent)
+      assertNull(res.dailyRisk.projectedDailyLossPercent)
+      assertFalse(res.dailyRisk.realizedDailyLossExceeded)
+      assertTrue(res.violatedRuleNames.isEmpty())
+    }
+  }
+
+  // Daily Loss Test 10: Projected daily loss calculation (hypothetical vs actual separation)
+  @Test
+  fun dailyLoss_projectedRiskCalculation_warnsHypotheticallyWithoutMarkingCommittedViolation() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val trade =
+      makeTrade("t1", net = -20.0, risk = 1.0, balAfter = 980.0, time = utcTimestamp(2026, 12, 10, 8, 0))
+        .copy(exitDate = utcTimestamp(2026, 12, 10, 9, 0))
+
+    // DayStartEquity = 1000, DailyNetPnL = -20 (2% realized < 3% limit).
+    // Proposed trade planned risk = 1.5% -> PlannedRiskAmount = 15, ProjectedDayPnL = -35, ProjectedDailyLossPercent = 3.5% > 3%
+    val res =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 1.5),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(trade),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertFalse(res.dailyRisk.realizedDailyLossExceeded)
+    assertEquals(2.0, res.dailyRisk.realizedDailyLossPercent ?: 0.0, 1e-6)
+    assertEquals(15.0, res.dailyRisk.plannedRiskAmount ?: 0.0, 1e-6)
+    assertEquals(-35.0, res.dailyRisk.projectedDayPnL ?: 0.0, 1e-6)
+    assertEquals(3.5, res.dailyRisk.projectedDailyLossPercent ?: 0.0, 1e-6)
+    assertTrue(res.dailyRisk.projectedExceedsDailyLimit)
+    assertNotNull(res.dailyRisk.projectedWarningMessage)
+    // Must NOT be labeled as an already committed rule violation!
+    assertTrue(res.violatedRuleNames.isEmpty())
+    assertEquals(ReadinessStatus.NEEDS_REVIEW, res.status)
+  }
+
+  // Daily Loss Test 11: Local date boundary behavior across timezone midnight
+  @Test
+  fun dailyLoss_localDateBoundary_usesLocalCalendarDayNotUtcOrFixed24Hours() {
+    // Asia/Tehran is UTC+03:30.
+    // 2026-12-10 20:29:59 UTC == 2026-12-10 23:59:59 Iran Time (same day: 2026-12-10)
+    // 2026-12-10 20:30:01 UTC == 2026-12-11 00:00:01 Iran Time (next local day: 2026-12-11)
+    val tehranTz = java.util.TimeZone.getTimeZone("Asia/Tehran")
+    val beforeLocalMidnight = utcTimestamp(2026, 12, 10, 20, 29, 59)
+    val afterLocalMidnight = utcTimestamp(2026, 12, 10, 20, 30, 1)
+
+    val tradeBefore =
+      makeTrade("before", net = -25.0, risk = 1.0, balAfter = null, time = beforeLocalMidnight - 60_000)
+        .copy(exitDate = beforeLocalMidnight)
+    val tradeAfter =
+      makeTrade("after", net = -40.0, risk = 1.0, balAfter = null, time = afterLocalMidnight - 60_000)
+        .copy(exitDate = afterLocalMidnight)
+
+    val day10 =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 0.5),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(tradeBefore, tradeAfter),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-10",
+        timeZone = tehranTz,
+      )
+    assertEquals(-25.0, day10.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(1, day10.dailyRisk.closedTradesCountToday)
+    assertFalse(day10.dailyRisk.realizedDailyLossExceeded)
+
+    val day11 =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 0.5),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(tradeBefore, tradeAfter),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-11",
+        timeZone = tehranTz,
+      )
+    assertEquals(-40.0, day11.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(1, day11.dailyRisk.closedTradesCountToday)
+    assertTrue(day11.dailyRisk.realizedDailyLossExceeded)
+  }
+
+  // Daily Loss Test 13: Incomplete closing-date data
+  @Test
+  fun dailyLoss_incompleteOrInconsistentClosingDates_areReportedAndNotSilentlyAssigned() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val todayTs = utcTimestamp(2026, 12, 10, 10, 0)
+    // Has netResult = -60, but exitDate = null -> must NOT silently use entryDate!
+    val missingExitDate = makeTrade("no_exit", net = -60.0, risk = 2.0, balAfter = null, time = todayTs).copy(exitDate = null)
+    // Has exitDate earlier than entryDate -> inconsistent closing date!
+    val exitBeforeEntry =
+      makeTrade("bad_exit", net = -50.0, risk = 2.0, balAfter = null, time = todayTs)
+        .copy(exitDate = utcTimestamp(2026, 12, 9, 10, 0))
+
+    val res =
+      ruleEngine.evaluatePreTrade(
+        input = readyChecklist(plannedRiskPct = 1.0),
+        activeRules = dailyLossRule(3.0),
+        allTrades = listOf(missingExitDate, exitBeforeEntry),
+        dayStartEquity = 1000.0,
+        isStartingEquityConfirmed = true,
+        targetDateKey = "2026-12-10",
+        timeZone = utc,
+      )
+    assertEquals(0.0, res.dailyRisk.realizedDailyNetPnL, 1e-6)
+    assertEquals(0, res.dailyRisk.closedTradesCountToday)
+    assertFalse(res.dailyRisk.realizedDailyLossExceeded)
+    assertEquals(2, res.dailyRisk.incompleteDataWarnings.size)
+    assertEquals(ReadinessStatus.NEEDS_REVIEW, res.status)
   }
 
   private fun makeTrade(

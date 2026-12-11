@@ -12,6 +12,7 @@ import com.example.data.entities.BehavioralAssessmentEntity
 import com.example.data.entities.BehavioralIndicatorEntity
 import com.example.data.entities.BookmarkEntity
 import com.example.data.entities.CooldownRecordEntity
+import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.LearningProgressEntity
 import com.example.data.entities.LegalAcceptanceEntity
 import com.example.data.entities.LocalUserProfileEntity
@@ -77,6 +78,7 @@ data class BackupPayload(
   val learningProgress: List<LearningProgressEntity> = emptyList(),
   val bookmarks: List<BookmarkEntity> = emptyList(),
   val activities: List<ActivityRecordEntity> = emptyList(),
+  val dailyEquitySnapshots: List<DailyEquitySnapshotEntity> = emptyList(),
 )
 
 data class BackupValidationResult(
@@ -109,6 +111,7 @@ class BackupManager(private val context: Context) {
     learningProgress: List<LearningProgressEntity>,
     bookmarks: List<BookmarkEntity>,
     activities: List<ActivityRecordEntity>,
+    dailyEquitySnapshots: List<DailyEquitySnapshotEntity> = emptyList(),
   ): String {
     val attachmentDtos =
       attachments.map { att ->
@@ -169,6 +172,7 @@ class BackupManager(private val context: Context) {
         learningProgress = learningProgress,
         bookmarks = bookmarks,
         activities = activities,
+        dailyEquitySnapshots = dailyEquitySnapshots,
       )
     return adapter.toJson(payload)
   }
@@ -222,6 +226,7 @@ class BackupManager(private val context: Context) {
         appendLine("• ارزیابی‌های رفتاری: ${parsed.assessments.size} مورد")
         appendLine("• پیشرفت یادگیری: ${parsed.learningProgress.size} مورد")
         appendLine("• تصاویر پیوست‌شده: ${parsed.attachments.count { !it.imageBase64.isNullOrBlank() }} مورد")
+        appendLine("• اسنپ‌شات سرمایه روزانه: ${parsed.dailyEquitySnapshots.size} مورد")
       }
 
     return BackupValidationResult(

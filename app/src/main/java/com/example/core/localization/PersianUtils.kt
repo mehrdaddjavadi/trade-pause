@@ -259,4 +259,69 @@ object PersianUtils {
       }
     return formatDigits(raw, numeralStyle)
   }
+
+  /** Canonical local calendar date key (YYYY-MM-DD) in the given timeZone. */
+  fun formatLocalDateKey(
+    epochMillis: Long,
+    timeZone: TimeZone = TimeZone.getDefault(),
+  ): String {
+    val cal = Calendar.getInstance(timeZone).apply { timeInMillis = epochMillis }
+    val y = cal.get(Calendar.YEAR)
+    val m = cal.get(Calendar.MONTH) + 1
+    val d = cal.get(Calendar.DAY_OF_MONTH)
+    return String.format(Locale.US, "%04d-%02d-%02d", y, m, d)
+  }
+
+  fun todayLocalDateKey(
+    nowMillis: Long = System.currentTimeMillis(),
+    timeZone: TimeZone = TimeZone.getDefault(),
+  ): String = formatLocalDateKey(nowMillis, timeZone)
+
+  fun localDateKeyToEpochNoon(
+    dateKey: String,
+    timeZone: TimeZone = TimeZone.getDefault(),
+  ): Long? {
+    val parts = dateKey.split("-")
+    if (parts.size != 3) return null
+    val y = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    val d = parts[2].toIntOrNull() ?: return null
+    if (m !in 1..12 || d !in 1..31) return null
+    val cal =
+      Calendar.getInstance(timeZone).apply {
+        isLenient = false
+        set(Calendar.YEAR, y)
+        set(Calendar.MONTH, m - 1)
+        set(Calendar.DAY_OF_MONTH, d)
+        set(Calendar.HOUR_OF_DAY, 12)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+      }
+    return runCatching { cal.timeInMillis }.getOrNull()
+  }
+
+  fun shiftLocalDateKey(
+    dateKey: String,
+    deltaDays: Int,
+    timeZone: TimeZone = TimeZone.getDefault(),
+  ): String {
+    val millis = localDateKeyToEpochNoon(dateKey, timeZone) ?: return dateKey
+    val cal =
+      Calendar.getInstance(timeZone).apply {
+        timeInMillis = millis
+        add(Calendar.DAY_OF_MONTH, deltaDays)
+      }
+    return formatLocalDateKey(cal.timeInMillis, timeZone)
+  }
+
+  fun formatLocalDateKeyForDisplay(
+    dateKey: String,
+    calendarPref: CalendarPreference = CalendarPreference.SHAMSI,
+    numeralStyle: NumeralStyle = NumeralStyle.PERSIAN,
+    timeZone: TimeZone = TimeZone.getDefault(),
+  ): String {
+    val millis = localDateKeyToEpochNoon(dateKey, timeZone) ?: return formatDigits(dateKey, numeralStyle)
+    return formatDate(millis, calendarPref, numeralStyle, includeTime = false)
+  }
 }
