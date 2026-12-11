@@ -3,7 +3,9 @@ package com.example.data.repository
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import com.example.core.content.ChecklistSpec
 import com.example.core.content.ContentRepository
+import com.example.core.content.LessonProgressStatus
 import com.example.core.database.TradePauseDatabase
 import com.example.core.datastore.AppPreferencesState
 import com.example.core.datastore.UserPreferencesRepository
@@ -12,6 +14,9 @@ import com.example.data.entities.AssessmentAnswerEntity
 import com.example.data.entities.BehavioralAssessmentEntity
 import com.example.data.entities.BehavioralIndicatorEntity
 import com.example.data.entities.BookmarkEntity
+import com.example.data.entities.ChecklistItemState
+import com.example.data.entities.ChecklistRunEntity
+import com.example.data.entities.ChecklistRunItemAnswer
 import com.example.data.entities.CooldownRecordEntity
 import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.LearningProgressEntity
@@ -24,6 +29,9 @@ import com.example.data.entities.TradePlanEntity
 import com.example.data.entities.TradingRuleEntity
 import com.example.domain.engines.BackupManager
 import com.example.domain.engines.BackupPayload
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -70,7 +78,17 @@ class TradePauseRepository(
   val activitiesFlow: Flow<List<ActivityRecordEntity>> = cooldownActivityDao.observeRecentActivities()
   val learningProgressFlow: Flow<List<LearningProgressEntity>> = learningDao.observeAllProgress()
   val bookmarksFlow: Flow<List<BookmarkEntity>> = learningDao.observeBookmarks()
+  val checklistRunsFlow: Flow<List<ChecklistRunEntity>> = learningDao.observeAllChecklistRuns()
   val dailyEquitySnapshotsFlow: Flow<List<DailyEquitySnapshotEntity>> = dailyEquityDao.observeAllSnapshots()
+
+  private val checklistAnswerMoshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
+  private val checklistAnswerListType =
+    Types.newParameterizedType(List::class.java, ChecklistRunItemAnswer::class.java)
+  private val checklistAnswerAdapter =
+    checklistAnswerMoshi.adapter<List<ChecklistRunItemAnswer>>(checklistAnswerListType)
+
+  fun observeChecklistRuns(checklistId: String): Flow<List<ChecklistRunEntity>> =
+    learningDao.observeChecklistRunsForChecklist(checklistId)
 
   fun observeDailyEquitySnapshot(tradingDate: String): Flow<DailyEquitySnapshotEntity?> =
     dailyEquityDao.observeSnapshotForDate(tradingDate)
@@ -467,6 +485,127 @@ class TradePauseRepository(
     }
   }
 
+  suspend fun saveLessonStatus(
+    lessonId: String,
+    status: LessonProgressStatus,
+    nowMillis: Long = System.currentTimeMillis(),
+  ) {
+    val existing = learningDao.getAllProgressOnce().firstOrNull { it.id == "LESSON:$lessonId" }
+    val progressVal =
+      when (status) {
+        LessonProgressStatus.NOT_STARTED -> 0
+        LessonProgressStatus.IN_PROGRESS -> 50
+        LessonProgressStatus.COMPLETED -> 100
+      }
+    learningDao.upsertProgress(
+      LearningProgressEntity(
+        id = "LESSON:$lessonId",
+        contentId = lessonId,
+        contentType = "LESSON",
+        progress = progressVal,
+        completed = status == LessonProgressStatus.COMPLETED,
+        exerciseCompleted = existing?.exerciseCompleted ?: false,
+        selectedOptionId = status.name,
+        reflectionNote = existing?.reflectionNote ?: "",
+        lastViewedAt = nowMillis,
+      )
+    )
+    if (status == LessonProgressStatus.COMPLETED) {
+      logActivity("LEARNING_COMPLETED", lessonId, "تکمیل درس آکادمی $lessonId")
+    }
+  }
+
+  suspend fun saveCaseStudyReflection(
+    caseId: String,
+    reflectionNote: String,
+    nowMillis: Long = System.currentTimeMillis(),
+  ) {
+    val trimmed = reflectionNote.trim()
+    learningDao.upsertProgress(
+      LearningProgressEntity(
+        id = "CASE_STUDY:$caseId",
+        contentId = caseId,
+        contentType = "CASE_STUDY",
+        progress = if (trimmed.isNotEmpty()) 100 else 50,
+        completed = trimmed.isNotEmpty(),
+        exerciseCompleted = trimmed.isNotEmpty(),
+        selectedOptionId = null,
+        reflectionNote = reflectionNote,
+        lastViewedAt = nowMillis,
+      )
+    )
+    if (trimmed.isNotEmpty()) {
+      logActivity("CASE_STUDY_REFLECTION", caseId, "ثبت بازاندیشی پرونده فرضی $caseId")
+    }
+  }
+
+  suspend fun saveDailyExerciseProgress(
+    exerciseId: String,
+    completed: Boolean,
+    reflectionNote: String,
+    nowMillis: Long = System.currentTimeMillis(),
+  ) {
+    learningDao.upsertProgress(
+      LearningProgressEntity(
+        id = "DAILY_EXERCISE:$exerciseId",
+        contentId = exerciseId,
+        contentType = "DAILY_EXERCISE",
+        progress = if (completed) 100 else 50,
+        completed = completed,
+        exerciseCompleted = completed,
+        selectedOptionId = if (completed) "COMPLETED" else "STARTED",
+        reflectionNote = reflectionNote,
+        lastViewedAt = nowMillis,
+      )
+    )
+    if (completed) {
+      logActivity("DAILY_EXERCISE_COMPLETED", exerciseId, "تکمیل تمرین روزانه $exerciseId")
+    }
+  }
+
+  suspend fun saveChecklistRun(
+    checklist: ChecklistSpec,
+    itemStates: Map<String, ChecklistItemState>,
+    notes: String = "",
+    nowMillis: Long = System.currentTimeMillis(),
+  ): ChecklistRunEntity {
+    val answers =
+      checklist.items.map { item ->
+        val state = itemStates[item.itemId] ?: ChecklistItemState.NOT_DONE
+        ChecklistRunItemAnswer(itemId = item.itemId, state = state.name)
+      }
+    val doneCount = answers.count { it.state == ChecklistItemState.DONE.name }
+    val notDoneCount = answers.count { it.state == ChecklistItemState.NOT_DONE.name }
+    val naCount = answers.count { it.state == ChecklistItemState.NOT_APPLICABLE.name }
+
+    val run =
+      ChecklistRunEntity(
+        id = UUID.randomUUID().toString(),
+        checklistId = checklist.checklistId,
+        checklistTitleFa = checklist.titleFa,
+        stageFa = checklist.stageFa,
+        itemStatesJson = checklistAnswerAdapter.toJson(answers),
+        doneCount = doneCount,
+        notDoneCount = notDoneCount,
+        notApplicableCount = naCount,
+        totalItems = checklist.items.size,
+        notes = notes.trim(),
+        completedAt = nowMillis,
+      )
+    learningDao.insertChecklistRun(run)
+    logActivity(
+      type = "CHECKLIST_RUN_SAVED",
+      entityId = checklist.checklistId,
+      titleFa = "ثبت اجرای چک‌لیست: ${checklist.titleFa}",
+      metadata = "انجام‌شده: $doneCount، انجام‌نشده: $notDoneCount، N/A: $naCount",
+    )
+    return run
+  }
+
+  fun parseChecklistRunAnswers(run: ChecklistRunEntity): List<ChecklistRunItemAnswer> {
+    return runCatching { checklistAnswerAdapter.fromJson(run.itemStatesJson) }.getOrNull().orEmpty()
+  }
+
   suspend fun createBackupJsonString(appVersion: String): String =
     withContext(Dispatchers.IO) {
       backupManager.serializeBackup(
@@ -487,6 +626,7 @@ class TradePauseRepository(
         bookmarks = learningDao.getAllBookmarksOnce(),
         activities = cooldownActivityDao.getAllActivitiesOnce(),
         dailyEquitySnapshots = dailyEquityDao.getAllSnapshotsOnce(),
+        checklistRuns = learningDao.getAllChecklistRunsOnce(),
       )
     }
 
@@ -564,6 +704,11 @@ class TradePauseRepository(
           }
         if (validSnapshots.isNotEmpty()) {
           dailyEquityDao.insertAll(validSnapshots)
+        }
+        val validChecklistRuns =
+          payload.checklistRuns.filter { it.id.isNotBlank() && it.checklistId.isNotBlank() }
+        if (validChecklistRuns.isNotEmpty()) {
+          learningDao.insertAllChecklistRuns(validChecklistRuns)
         }
       }
 

@@ -1,0 +1,63 @@
+{
+  "product": "TradePause",
+  "content_pack": "Additional Persian Learning Content",
+  "content_version": "1.0.0",
+  "locale": "fa-IR",
+  "direction": "rtl",
+  "offline_first": true,
+  "ai_required": false,
+  "api_required": false,
+  "non_destructive": true,
+  "existing_assets_must_remain_unchanged": [
+    "concepts.json",
+    "questions.json",
+    "scenarios.json",
+    "sources.json",
+    "scoring_rules.json"
+  ],
+  "files": {
+    "lessons.json": {
+      "count": 30,
+      "id_prefix": "TP-L",
+      "id_range": "TP-L001..TP-L030",
+      "top_level_key": "lessons"
+    },
+    "glossary.json": {
+      "count": 120,
+      "id_prefix": "TP-G / TP-GX",
+      "top_level_key": "glossary"
+    },
+    "checklists.json": {
+      "count": 15,
+      "id_prefix": "TP-CL",
+      "top_level_key": "checklists"
+    },
+    "case_studies.json": {
+      "count": 20,
+      "id_prefix": "TP-CS",
+      "top_level_key": "case_studies"
+    },
+    "daily_exercises.json": {
+      "count": 30,
+      "id_prefix": "TP-EX",
+      "top_level_key": "daily_exercises"
+    },
+    "risk_guides.json": {
+      "count": 10,
+      "id_prefix": "TP-RG",
+      "top_level_key": "risk_guides"
+    },
+    "sources_additions.json": {
+      "count": 12,
+      "id_prefix": "R15..R26",
+      "top_level_key": "references"
+    }
+  },
+  "notes_fa": [
+    "منابع R01 تا R14 در پروژه موجودند و نباید حذف شوند.",
+    "شناسه‌های جدید منابع R15 تا R26 به‌صورت افزایشی هستند.",
+    "این فایل‌ها هنوز در ContentRepository فعلی بارگذاری نمی‌شوند؛ توسعه مدل Kotlin و Repository لازم است.",
+    "تمام پرونده‌های مطالعاتی ساختگی و آموزشی‌اند.",
+    "تمرین‌ها و چک‌لیست‌ها خودارزیابی‌اند و آزمون روان‌سنجی معتبر محسوب نمی‌شوند."
+  ]
+}

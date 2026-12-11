@@ -263,3 +263,275 @@ enum class BehavioralDimension(
     conceptIds = listOf("TP-C006", "TP-C016", "TP-C029", "TP-C032", "TP-C033"),
   ),
 }
+
+class RiskGuideItemJsonAdapter : com.squareup.moshi.JsonAdapter<RiskGuideItem>() {
+  override fun fromJson(reader: com.squareup.moshi.JsonReader): RiskGuideItem? {
+    if (reader.peek() == com.squareup.moshi.JsonReader.Token.NULL) {
+      reader.nextNull<Unit>()
+      return null
+    }
+    var guideId = ""
+    var titleFa = ""
+    var overviewFa = ""
+    var formulaOrMethodFa = ""
+    var workedExampleFa = ""
+    var limitationsFa = ""
+    var practicalChecksFa: List<String> = emptyList()
+    var sourceIds: List<String> = emptyList()
+    var disclaimerFa = ""
+
+    reader.beginObject()
+    while (reader.hasNext()) {
+      when (reader.nextName()) {
+        "guide_id" -> guideId = readStringSafe(reader)
+        "title_fa" -> titleFa = readStringSafe(reader)
+        "overview_fa" -> overviewFa = readStringSafe(reader)
+        "formula_or_method_fa" -> formulaOrMethodFa = readStringSafe(reader)
+        "worked_example_fa" -> workedExampleFa = readStringSafe(reader)
+        "limitations_fa" -> limitationsFa = readStringSafe(reader)
+        "practical_checks_fa" -> practicalChecksFa = readStringOrList(reader)
+        "source_ids" -> sourceIds = readStringOrList(reader)
+        "disclaimer_fa" -> disclaimerFa = readStringSafe(reader)
+        else -> reader.skipValue()
+      }
+    }
+    reader.endObject()
+    return RiskGuideItem(
+      guideId = guideId,
+      titleFa = titleFa,
+      overviewFa = overviewFa,
+      formulaOrMethodFa = formulaOrMethodFa,
+      workedExampleFa = workedExampleFa,
+      limitationsFa = limitationsFa,
+      practicalChecksFa = practicalChecksFa,
+      sourceIds = sourceIds,
+      disclaimerFa = disclaimerFa,
+    )
+  }
+
+  override fun toJson(writer: com.squareup.moshi.JsonWriter, value: RiskGuideItem?) {
+    if (value == null) {
+      writer.nullValue()
+      return
+    }
+    writer.beginObject()
+    writer.name("guide_id").value(value.guideId)
+    writer.name("title_fa").value(value.titleFa)
+    writer.name("overview_fa").value(value.overviewFa)
+    writer.name("formula_or_method_fa").value(value.formulaOrMethodFa)
+    writer.name("worked_example_fa").value(value.workedExampleFa)
+    writer.name("limitations_fa").value(value.limitationsFa)
+    writer.name("practical_checks_fa").beginArray()
+    value.practicalChecksFa.forEach { writer.value(it) }
+    writer.endArray()
+    writer.name("source_ids").beginArray()
+    value.sourceIds.forEach { writer.value(it) }
+    writer.endArray()
+    writer.name("disclaimer_fa").value(value.disclaimerFa)
+    writer.endObject()
+  }
+
+  private fun readStringSafe(reader: com.squareup.moshi.JsonReader): String {
+    return if (reader.peek() == com.squareup.moshi.JsonReader.Token.NULL) {
+      reader.nextNull<Unit>()
+      ""
+    } else {
+      reader.nextString()
+    }
+  }
+
+  private fun readStringOrList(reader: com.squareup.moshi.JsonReader): List<String> {
+    return when (reader.peek()) {
+      com.squareup.moshi.JsonReader.Token.BEGIN_ARRAY -> {
+        val list = mutableListOf<String>()
+        reader.beginArray()
+        while (reader.hasNext()) {
+          if (reader.peek() == com.squareup.moshi.JsonReader.Token.STRING) {
+            list.add(reader.nextString())
+          } else {
+            reader.skipValue()
+          }
+        }
+        reader.endArray()
+        list
+      }
+      com.squareup.moshi.JsonReader.Token.STRING -> listOf(reader.nextString())
+      com.squareup.moshi.JsonReader.Token.NULL -> {
+        reader.nextNull<Unit>()
+        emptyList()
+      }
+      else -> {
+        reader.skipValue()
+        emptyList()
+      }
+    }
+  }
+}
+
+@JsonClass(generateAdapter = true)
+data class LessonSection(
+  @Json(name = "heading_fa") val headingFa: String,
+  @Json(name = "body_fa") val bodyFa: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class LessonItem(
+  @Json(name = "lesson_id") val lessonId: String,
+  @Json(name = "module_fa") val moduleFa: String,
+  @Json(name = "title_fa") val titleFa: String,
+  @Json(name = "title_en") val titleEn: String = "",
+  @Json(name = "summary_fa") val summaryFa: String,
+  @Json(name = "estimated_minutes") val estimatedMinutes: Int,
+  val difficulty: String,
+  @Json(name = "learning_objectives_fa") val learningObjectivesFa: List<String> = emptyList(),
+  val sections: List<LessonSection> = emptyList(),
+  @Json(name = "key_takeaways_fa") val keyTakeawaysFa: List<String> = emptyList(),
+  @Json(name = "related_concept_ids") val relatedConceptIds: List<String> = emptyList(),
+  @Json(name = "source_ids") val sourceIds: List<String> = emptyList(),
+  @Json(name = "caution_fa") val cautionFa: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class LessonsPack(
+  @Json(name = "content_version") val contentVersion: String,
+  val lessons: List<LessonItem>,
+)
+
+@JsonClass(generateAdapter = true)
+data class GlossaryEntry(
+  @Json(name = "term_id") val termId: String,
+  @Json(name = "term_en") val termEn: String,
+  @Json(name = "term_fa") val termFa: String,
+  @Json(name = "category_fa") val categoryFa: String,
+  @Json(name = "definition_fa") val definitionFa: String,
+  @Json(name = "example_fa") val exampleFa: String,
+  @Json(name = "formula_or_note_fa") val formulaOrNoteFa: String,
+  @Json(name = "related_lesson_ids") val relatedLessonIds: List<String> = emptyList(),
+  @Json(name = "related_concept_ids") val relatedConceptIds: List<String> = emptyList(),
+  @Json(name = "source_ids") val sourceIds: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class GlossaryPack(
+  @Json(name = "content_version") val contentVersion: String,
+  val glossary: List<GlossaryEntry>,
+)
+
+@JsonClass(generateAdapter = true)
+data class ChecklistItem(
+  @Json(name = "item_id") val itemId: String,
+  @Json(name = "text_fa") val textFa: String,
+  val critical: Boolean = false,
+  @Json(name = "completion_rule") val completionRule: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class ChecklistSpec(
+  @Json(name = "checklist_id") val checklistId: String,
+  @Json(name = "title_fa") val titleFa: String,
+  @Json(name = "category_code") val categoryCode: String,
+  @Json(name = "stage_fa") val stageFa: String,
+  @Json(name = "description_fa") val descriptionFa: String,
+  val items: List<ChecklistItem> = emptyList(),
+  @Json(name = "source_ids") val sourceIds: List<String> = emptyList(),
+  @Json(name = "disclaimer_fa") val disclaimerFa: String,
+  @Json(name = "related_lesson_ids") val relatedLessonIds: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class ChecklistsPack(
+  @Json(name = "content_version") val contentVersion: String,
+  val checklists: List<ChecklistSpec>,
+)
+
+@JsonClass(generateAdapter = true)
+data class CaseStudyItem(
+  @Json(name = "case_id") val caseId: String,
+  @Json(name = "title_fa") val titleFa: String,
+  @Json(name = "topic_fa") val topicFa: String,
+  @Json(name = "market_context") val marketContext: String,
+  @Json(name = "case_type") val caseType: String,
+  @Json(name = "story_fa") val storyFa: String,
+  @Json(name = "discussion_questions_fa") val discussionQuestionsFa: List<String> = emptyList(),
+  @Json(name = "analysis_fa") val analysisFa: String,
+  @Json(name = "recommended_process_fa") val recommendedProcessFa: String,
+  @Json(name = "related_concept_ids") val relatedConceptIds: List<String> = emptyList(),
+  @Json(name = "related_lesson_ids") val relatedLessonIds: List<String> = emptyList(),
+  @Json(name = "source_ids") val sourceIds: List<String> = emptyList(),
+  @Json(name = "disclaimer_fa") val disclaimerFa: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class CaseStudiesPack(
+  @Json(name = "content_version") val contentVersion: String,
+  @Json(name = "case_studies") val caseStudies: List<CaseStudyItem>,
+)
+
+@JsonClass(generateAdapter = true)
+data class DailyExerciseItem(
+  @Json(name = "exercise_id") val exerciseId: String,
+  @Json(name = "title_fa") val titleFa: String,
+  @Json(name = "goal_fa") val goalFa: String,
+  @Json(name = "estimated_minutes") val estimatedMinutes: Int,
+  @Json(name = "instructions_fa") val instructionsFa: List<String> = emptyList(),
+  @Json(name = "reflection_questions_fa") val reflectionQuestionsFa: List<String> = emptyList(),
+  @Json(name = "completion_criteria_fa") val completionCriteriaFa: String,
+  @Json(name = "related_concept_ids") val relatedConceptIds: List<String> = emptyList(),
+  @Json(name = "related_lesson_ids") val relatedLessonIds: List<String> = emptyList(),
+  @Json(name = "source_ids") val sourceIds: List<String> = emptyList(),
+  @Json(name = "disclaimer_fa") val disclaimerFa: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class DailyExercisesPack(
+  @Json(name = "content_version") val contentVersion: String,
+  @Json(name = "daily_exercises") val dailyExercises: List<DailyExerciseItem>,
+)
+
+data class RiskGuideItem(
+  @Json(name = "guide_id") val guideId: String,
+  @Json(name = "title_fa") val titleFa: String,
+  @Json(name = "overview_fa") val overviewFa: String,
+  @Json(name = "formula_or_method_fa") val formulaOrMethodFa: String,
+  @Json(name = "worked_example_fa") val workedExampleFa: String,
+  @Json(name = "limitations_fa") val limitationsFa: String,
+  @Json(name = "practical_checks_fa") val practicalChecksFa: List<String> = emptyList(),
+  @Json(name = "source_ids") val sourceIds: List<String> = emptyList(),
+  @Json(name = "disclaimer_fa") val disclaimerFa: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class RiskGuidesPack(
+  @Json(name = "content_version") val contentVersion: String,
+  @Json(name = "risk_guides") val riskGuides: List<RiskGuideItem>,
+)
+
+@JsonClass(generateAdapter = true)
+data class SourcesAdditionsPack(
+  @Json(name = "content_version") val contentVersion: String,
+  val references: List<SourceReference>,
+)
+
+@JsonClass(generateAdapter = true)
+data class ManifestFileSpec(
+  val count: Int,
+  @Json(name = "id_prefix") val idPrefix: String,
+  @Json(name = "id_range") val idRange: String? = null,
+  @Json(name = "top_level_key") val topLevelKey: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class ContentPackManifest(
+  val product: String,
+  @Json(name = "content_pack") val contentPack: String,
+  @Json(name = "content_version") val contentVersion: String,
+  val locale: String,
+  val direction: String,
+  @Json(name = "offline_first") val offlineFirst: Boolean,
+  @Json(name = "ai_required") val aiRequired: Boolean,
+  @Json(name = "api_required") val apiRequired: Boolean,
+  @Json(name = "non_destructive") val nonDestructive: Boolean,
+  @Json(name = "existing_assets_must_remain_unchanged") val existingAssetsMustRemainUnchanged: List<String> = emptyList(),
+  val files: Map<String, ManifestFileSpec> = emptyMap(),
+  @Json(name = "notes_fa") val notesFa: List<String> = emptyList(),
+)

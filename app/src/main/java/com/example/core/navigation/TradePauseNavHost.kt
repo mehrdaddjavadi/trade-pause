@@ -54,8 +54,14 @@ import com.example.features.decisionlab.DecisionLabScreen
 import com.example.features.journal.JournalScreen
 import com.example.features.journal.TradeDetailScreen
 import com.example.features.journal.TradeEditorScreen
+import com.example.features.knowledge.CaseStudyDetailScreen
+import com.example.features.knowledge.ChecklistDetailScreen
 import com.example.features.knowledge.ConceptDetailScreen
+import com.example.features.knowledge.DailyExerciseDetailScreen
+import com.example.features.knowledge.GlossaryDetailScreen
 import com.example.features.knowledge.KnowledgeScreen
+import com.example.features.knowledge.LessonDetailScreen
+import com.example.features.knowledge.RiskGuideDetailScreen
 import com.example.features.legal.AboutScreen
 import com.example.features.legal.FaqScreen
 import com.example.features.legal.LegalDocumentScreen
@@ -313,6 +319,13 @@ fun TradePauseAppRoot(
               container = container,
               onOpenConcept = { cid -> navController.navigate(Routes.conceptDetail(cid)) },
               onOpenDecisionLab = { cid -> navController.navigate(Routes.decisionLab(cid)) },
+              onOpenLesson = { lid -> navController.navigate(Routes.lessonDetail(lid)) },
+              onOpenGlossaryEntry = { tid -> navController.navigate(Routes.glossaryDetail(tid)) },
+              onOpenChecklist = { clid -> navController.navigate(Routes.checklistDetail(clid)) },
+              onOpenCaseStudy = { csid -> navController.navigate(Routes.caseStudyDetail(csid)) },
+              onOpenDailyExercise = { exid -> navController.navigate(Routes.dailyExerciseDetail(exid)) },
+              onOpenRiskGuide = { rgid -> navController.navigate(Routes.riskGuideDetail(rgid)) },
+              onOpenRiskLab = { navController.navigate(Routes.RISK_LAB) },
               onOpenSources = { navController.navigate(Routes.SOURCES) },
               onOpenSettings = { navController.navigate(Routes.SETTINGS) },
             )
@@ -357,6 +370,81 @@ fun TradePauseAppRoot(
               conceptFilterId = entry.arguments?.getString("conceptId"),
               container = container,
               onOpenConcept = { cid -> navController.navigate(Routes.conceptDetail(cid)) },
+              onBack = { navController.popBackStack() },
+            )
+          }
+
+          composable(
+            route = Routes.LESSON_DETAIL,
+            arguments = listOf(navArgument("lessonId") { type = NavType.StringType }),
+          ) { entry ->
+            LessonDetailScreen(
+              lessonId = entry.arguments?.getString("lessonId").orEmpty(),
+              container = container,
+              onOpenConcept = { cid -> navController.navigate(Routes.conceptDetail(cid)) },
+              onBack = { navController.popBackStack() },
+            )
+          }
+
+          composable(
+            route = Routes.GLOSSARY_DETAIL,
+            arguments = listOf(navArgument("termId") { type = NavType.StringType }),
+          ) { entry ->
+            GlossaryDetailScreen(
+              termId = entry.arguments?.getString("termId").orEmpty(),
+              container = container,
+              onOpenConcept = { cid -> navController.navigate(Routes.conceptDetail(cid)) },
+              onOpenLesson = { lid -> navController.navigate(Routes.lessonDetail(lid)) },
+              onBack = { navController.popBackStack() },
+            )
+          }
+
+          composable(
+            route = Routes.CHECKLIST_DETAIL,
+            arguments = listOf(navArgument("checklistId") { type = NavType.StringType }),
+          ) { entry ->
+            ChecklistDetailScreen(
+              checklistId = entry.arguments?.getString("checklistId").orEmpty(),
+              container = container,
+              onOpenLesson = { lid -> navController.navigate(Routes.lessonDetail(lid)) },
+              onBack = { navController.popBackStack() },
+            )
+          }
+
+          composable(
+            route = Routes.CASE_STUDY_DETAIL,
+            arguments = listOf(navArgument("caseId") { type = NavType.StringType }),
+          ) { entry ->
+            CaseStudyDetailScreen(
+              caseId = entry.arguments?.getString("caseId").orEmpty(),
+              container = container,
+              onOpenConcept = { cid -> navController.navigate(Routes.conceptDetail(cid)) },
+              onOpenLesson = { lid -> navController.navigate(Routes.lessonDetail(lid)) },
+              onBack = { navController.popBackStack() },
+            )
+          }
+
+          composable(
+            route = Routes.DAILY_EXERCISE_DETAIL,
+            arguments = listOf(navArgument("exerciseId") { type = NavType.StringType }),
+          ) { entry ->
+            DailyExerciseDetailScreen(
+              exerciseId = entry.arguments?.getString("exerciseId").orEmpty(),
+              container = container,
+              onOpenConcept = { cid -> navController.navigate(Routes.conceptDetail(cid)) },
+              onOpenLesson = { lid -> navController.navigate(Routes.lessonDetail(lid)) },
+              onBack = { navController.popBackStack() },
+            )
+          }
+
+          composable(
+            route = Routes.RISK_GUIDE_DETAIL,
+            arguments = listOf(navArgument("guideId") { type = NavType.StringType }),
+          ) { entry ->
+            RiskGuideDetailScreen(
+              guideId = entry.arguments?.getString("guideId").orEmpty(),
+              container = container,
+              onOpenRiskLab = { navController.navigate(Routes.RISK_LAB) },
               onBack = { navController.popBackStack() },
             )
           }
@@ -432,7 +520,7 @@ fun TradePauseAppRoot(
 
           composable(Routes.SOURCES) {
             ScientificSourcesScreen(
-              sources = container.contentRepository.getSources(),
+              sources = container.contentRepository.getAllSources(),
               onBack = { navController.popBackStack() },
             )
           }

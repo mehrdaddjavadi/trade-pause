@@ -38,6 +38,24 @@ object Routes {
   fun decisionLab(conceptId: String? = null) =
     if (conceptId.isNullOrBlank()) "decision_lab" else "decision_lab?conceptId=$conceptId"
 
+  const val LESSON_DETAIL = "lesson_detail/{lessonId}"
+  fun lessonDetail(lessonId: String) = "lesson_detail/$lessonId"
+
+  const val GLOSSARY_DETAIL = "glossary_detail/{termId}"
+  fun glossaryDetail(termId: String) = "glossary_detail/$termId"
+
+  const val CHECKLIST_DETAIL = "checklist_detail/{checklistId}"
+  fun checklistDetail(checklistId: String) = "checklist_detail/$checklistId"
+
+  const val CASE_STUDY_DETAIL = "case_study_detail/{caseId}"
+  fun caseStudyDetail(caseId: String) = "case_study_detail/$caseId"
+
+  const val DAILY_EXERCISE_DETAIL = "daily_exercise_detail/{exerciseId}"
+  fun dailyExerciseDetail(exerciseId: String) = "daily_exercise_detail/$exerciseId"
+
+  const val RISK_GUIDE_DETAIL = "risk_guide_detail/{guideId}"
+  fun riskGuideDetail(guideId: String) = "risk_guide_detail/$guideId"
+
   const val SETTINGS = "settings"
   const val BACKUP = "backup"
   const val ABOUT = "about"

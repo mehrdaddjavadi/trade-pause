@@ -288,3 +288,34 @@ data class DailyEquitySnapshotEntity(
   val createdAt: Long,
   val updatedAt: Long,
 )
+
+enum class ChecklistItemState(val labelFa: String) {
+  DONE("انجام شده"),
+  NOT_DONE("انجام نشده"),
+  NOT_APPLICABLE("نامرتبط (N/A)"),
+}
+
+@JsonClass(generateAdapter = true)
+data class ChecklistRunItemAnswer(
+  val itemId: String,
+  val state: String, // ChecklistItemState.name: DONE, NOT_DONE, NOT_APPLICABLE
+)
+
+@JsonClass(generateAdapter = true)
+@Entity(
+  tableName = "checklist_runs",
+  indices = [Index("checklistId"), Index("completedAt")],
+)
+data class ChecklistRunEntity(
+  @PrimaryKey val id: String,
+  val checklistId: String,
+  val checklistTitleFa: String,
+  val stageFa: String,
+  val itemStatesJson: String,
+  val doneCount: Int,
+  val notDoneCount: Int,
+  val notApplicableCount: Int,
+  val totalItems: Int,
+  val notes: String = "",
+  val completedAt: Long,
+)

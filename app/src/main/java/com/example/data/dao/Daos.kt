@@ -11,6 +11,7 @@ import com.example.data.entities.AssessmentAnswerEntity
 import com.example.data.entities.BehavioralAssessmentEntity
 import com.example.data.entities.BehavioralIndicatorEntity
 import com.example.data.entities.BookmarkEntity
+import com.example.data.entities.ChecklistRunEntity
 import com.example.data.entities.CooldownRecordEntity
 import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.LearningProgressEntity
@@ -230,6 +231,21 @@ interface LearningDao {
 
   @Query("DELETE FROM bookmarks WHERE id = :id")
   suspend fun deleteBookmark(id: String)
+
+  @Query("SELECT * FROM checklist_runs ORDER BY completedAt DESC")
+  fun observeAllChecklistRuns(): Flow<List<ChecklistRunEntity>>
+
+  @Query("SELECT * FROM checklist_runs WHERE checklistId = :checklistId ORDER BY completedAt DESC")
+  fun observeChecklistRunsForChecklist(checklistId: String): Flow<List<ChecklistRunEntity>>
+
+  @Query("SELECT * FROM checklist_runs ORDER BY completedAt DESC")
+  suspend fun getAllChecklistRunsOnce(): List<ChecklistRunEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertChecklistRun(run: ChecklistRunEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAllChecklistRuns(runs: List<ChecklistRunEntity>)
 }
 
 @Dao

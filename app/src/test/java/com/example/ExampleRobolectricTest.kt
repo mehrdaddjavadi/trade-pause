@@ -76,7 +76,9 @@ class ExampleRobolectricTest {
     assertEquals(50, report.conceptCount)
     assertEquals(450, report.questionCount)
     assertEquals(100, report.scenarioCount)
-    assertEquals(14, report.sourceCount)
+    assertEquals(14, report.baseSourceCount)
+    assertEquals(12, report.additionalSourceCount)
+    assertEquals(26, report.sourceCount)
     assertEquals(4, contentRepo.getScoringRules().assessmentDesign.scoring.suggestedBands.size)
   }
 
@@ -253,6 +255,7 @@ class ExampleRobolectricTest {
           TradePauseDatabase.MIGRATION_1_2,
           TradePauseDatabase.MIGRATION_2_3,
           TradePauseDatabase.MIGRATION_3_4,
+          TradePauseDatabase.MIGRATION_4_5,
         )
         .allowMainThreadQueries()
         .build()
@@ -324,6 +327,7 @@ class ExampleRobolectricTest {
           TradePauseDatabase.MIGRATION_1_2,
           TradePauseDatabase.MIGRATION_2_3,
           TradePauseDatabase.MIGRATION_3_4,
+          TradePauseDatabase.MIGRATION_4_5,
         )
         .allowMainThreadQueries()
         .build()

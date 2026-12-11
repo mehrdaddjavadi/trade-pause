@@ -18,6 +18,7 @@ import com.example.data.entities.AssessmentAnswerEntity
 import com.example.data.entities.BehavioralAssessmentEntity
 import com.example.data.entities.BehavioralIndicatorEntity
 import com.example.data.entities.BookmarkEntity
+import com.example.data.entities.ChecklistRunEntity
 import com.example.data.entities.CooldownRecordEntity
 import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.LearningProgressEntity
@@ -44,8 +45,9 @@ import com.example.data.entities.TradingRuleEntity
     BookmarkEntity::class,
     ActivityRecordEntity::class,
     DailyEquitySnapshotEntity::class,
+    ChecklistRunEntity::class,
   ],
-  version = 4,
+  version = 5,
   exportSchema = false,
 )
 abstract class TradePauseDatabase : RoomDatabase() {
@@ -100,6 +102,36 @@ abstract class TradePauseDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_4_5 =
+      object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `checklist_runs` (
+              `id` TEXT NOT NULL,
+              `checklistId` TEXT NOT NULL,
+              `checklistTitleFa` TEXT NOT NULL,
+              `stageFa` TEXT NOT NULL,
+              `itemStatesJson` TEXT NOT NULL,
+              `doneCount` INTEGER NOT NULL,
+              `notDoneCount` INTEGER NOT NULL,
+              `notApplicableCount` INTEGER NOT NULL,
+              `totalItems` INTEGER NOT NULL,
+              `notes` TEXT NOT NULL,
+              `completedAt` INTEGER NOT NULL,
+              PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_checklist_runs_checklistId` ON `checklist_runs` (`checklistId`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_checklist_runs_completedAt` ON `checklist_runs` (`completedAt`)"
+          )
+        }
+      }
+
     fun getInstance(context: Context): TradePauseDatabase {
       return instance
         ?: synchronized(this) {
@@ -109,7 +141,7 @@ abstract class TradePauseDatabase : RoomDatabase() {
                 TradePauseDatabase::class.java,
                 "tradepause.db",
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
               .build()
               .also { instance = it }
         }

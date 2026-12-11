@@ -11,6 +11,7 @@ import com.example.data.entities.AssessmentAnswerEntity
 import com.example.data.entities.BehavioralAssessmentEntity
 import com.example.data.entities.BehavioralIndicatorEntity
 import com.example.data.entities.BookmarkEntity
+import com.example.data.entities.ChecklistRunEntity
 import com.example.data.entities.CooldownRecordEntity
 import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.LearningProgressEntity
@@ -79,6 +80,7 @@ data class BackupPayload(
   val bookmarks: List<BookmarkEntity> = emptyList(),
   val activities: List<ActivityRecordEntity> = emptyList(),
   val dailyEquitySnapshots: List<DailyEquitySnapshotEntity> = emptyList(),
+  val checklistRuns: List<ChecklistRunEntity> = emptyList(),
 )
 
 data class BackupValidationResult(
@@ -112,6 +114,7 @@ class BackupManager(private val context: Context) {
     bookmarks: List<BookmarkEntity>,
     activities: List<ActivityRecordEntity>,
     dailyEquitySnapshots: List<DailyEquitySnapshotEntity> = emptyList(),
+    checklistRuns: List<ChecklistRunEntity> = emptyList(),
   ): String {
     val attachmentDtos =
       attachments.map { att ->
@@ -129,7 +132,7 @@ class BackupManager(private val context: Context) {
 
     val payload =
       BackupPayload(
-        backupSchemaVersion = 1,
+        backupSchemaVersion = 2,
         appVersion = appVersion,
         contentVersion = contentVersion,
         exportedAt = System.currentTimeMillis(),
@@ -173,6 +176,7 @@ class BackupManager(private val context: Context) {
         bookmarks = bookmarks,
         activities = activities,
         dailyEquitySnapshots = dailyEquitySnapshots,
+        checklistRuns = checklistRuns,
       )
     return adapter.toJson(payload)
   }
@@ -195,7 +199,7 @@ class BackupManager(private val context: Context) {
     val errors = mutableListOf<String>()
     val warnings = mutableListOf<String>()
 
-    if (parsed.backupSchemaVersion !in 1..1) {
+    if (parsed.backupSchemaVersion !in 1..2) {
       errors.add("نسخه طرح پشتیبان (${parsed.backupSchemaVersion}) توسط این نسخه پشتیبانی نمی‌شود.")
     }
     if (parsed.exportedAt <= 0L) {
@@ -227,6 +231,7 @@ class BackupManager(private val context: Context) {
         appendLine("• پیشرفت یادگیری: ${parsed.learningProgress.size} مورد")
         appendLine("• تصاویر پیوست‌شده: ${parsed.attachments.count { !it.imageBase64.isNullOrBlank() }} مورد")
         appendLine("• اسنپ‌شات سرمایه روزانه: ${parsed.dailyEquitySnapshots.size} مورد")
+        appendLine("• اجرای چک‌لیست‌ها: ${parsed.checklistRuns.size} مورد")
       }
 
     return BackupValidationResult(

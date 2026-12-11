@@ -1,0 +1,125 @@
+{
+  "content_version": "1.0.0",
+  "references": [
+    {
+      "source_id": "R15",
+      "type": "چارچوب آموزشی نهادهای بین‌المللی",
+      "authors": "IOSCO; OECD",
+      "year": 2019,
+      "title": "IOSCO-OECD Core Competencies Framework on Financial Education for Investors",
+      "details": "چارچوب شایستگی‌های سواد مالی سرمایه‌گذاران؛ شامل اصول سرمایه‌گذاری، تنوع‌بخشی، ریسک، هزینه‌ها و رفتارهای تصمیم‌گیری.",
+      "scope_fa": "مبنای طراحی آموزش سرمایه‌گذار با تأکید بر دانش، مهارت، نگرش و رفتار؛ نه دستورالعمل معامله‌گری.",
+      "url": "https://doi.org/10.1787/566ce90b-en"
+    },
+    {
+      "source_id": "R16",
+      "type": "منبع آموزشی حرفه‌ای",
+      "authors": "CFA Institute",
+      "year": 2026,
+      "title": "The Behavioral Biases of Individuals",
+      "details": "2026 CFA Program Level I Portfolio Management Refresher Reading.",
+      "scope_fa": "طبقه‌بندی خطاهای شناختی و سوگیری‌های هیجانی، پیامدها و روش‌های تشخیص و تعدیل آن‌ها.",
+      "url": "https://www.cfainstitute.org/insights/professional-learning/refresher-readings/2026/the-behavioral-biases-of-individuals"
+    },
+    {
+      "source_id": "R17",
+      "type": "منبع آموزشی حرفه‌ای",
+      "authors": "CFA Institute",
+      "year": 2026,
+      "title": "Introduction to Risk Management",
+      "details": "2026 CFA Program Refresher Reading.",
+      "scope_fa": "فرایند مدیریت ریسک، شناسایی و ارزیابی ریسک، بودجه‌بندی ریسک و ملاحظات مدیریت ریسک فردی و پرتفوی.",
+      "url": "https://www.cfainstitute.org/insights/professional-learning/refresher-readings/2026/introduction-risk-management"
+    },
+    {
+      "source_id": "R18",
+      "type": "آموزش بازار و مدیریت ریسک",
+      "authors": "CME Group",
+      "year": 2018,
+      "title": "Proper Position Size",
+      "details": "CME Group Education: Trade and Risk Management.",
+      "scope_fa": "ارتباط اندازه موقعیت با موجودی حساب، فاصله حد ضرر و میزان ریسک قابل‌قبول.",
+      "url": "https://www.cmegroup.com/education/courses/trade-and-risk-management/proper-position-size"
+    },
+    {
+      "source_id": "R19",
+      "type": "آموزش بازار و مدیریت ریسک",
+      "authors": "CME Group",
+      "year": 2021,
+      "title": "Risk Management and Your Trade Plan",
+      "details": "Step 3 of Building a Trade Plan.",
+      "scope_fa": "تعیین ریسک هر معامله، حداکثر زیان روزانه، اهرم، مواجهه کل و تدوین قواعد مکتوب پیش از معامله.",
+      "url": "https://www.cmegroup.com/education/courses/building-a-trade-plan/risk-management-and-your-trade-plan"
+    },
+    {
+      "source_id": "R20",
+      "type": "آموزش بازار",
+      "authors": "CME Group",
+      "year": 2017,
+      "title": "Building a Trade Plan",
+      "details": "CME Group Education Course.",
+      "scope_fa": "اجزای برنامه معاملاتی شامل هدف، روش، مدیریت ریسک، استراتژی و ثبت سوابق.",
+      "url": "https://www.cmegroup.com/education/courses/building-a-trade-plan"
+    },
+    {
+      "source_id": "R21",
+      "type": "راهنمای نهاد ناظر",
+      "authors": "U.S. Securities and Exchange Commission; Investor.gov",
+      "year": 2009,
+      "title": "Beginner's Guide to Asset Allocation, Diversification, and Rebalancing",
+      "details": "Investor.gov investor education guide.",
+      "scope_fa": "تخصیص دارایی، تنوع‌بخشی بین و درون طبقات دارایی و بازتنظیم پرتفوی.",
+      "url": "https://www.investor.gov/additional-resources/general-resources/publications-research/info-sheets/beginners-guide-asset"
+    },
+    {
+      "source_id": "R22",
+      "type": "راهنمای نهاد ناظر",
+      "authors": "U.S. Securities and Exchange Commission; Investor.gov",
+      "year": 2021,
+      "title": "Leveraged Investing Strategies – Know the Risks",
+      "details": "SEC Office of Investor Education and Advocacy Investor Bulletin, 10 June 2021.",
+      "scope_fa": "ریسک‌های استفاده از اهرم، وام، مارجین و محصولات اهرمی.",
+      "url": "https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-bulletins/leveraged-investing-strategies-know-risks-using-these-advanced-investment-tools"
+    },
+    {
+      "source_id": "R23",
+      "type": "راهنمای نهاد ناظر",
+      "authors": "U.S. Securities and Exchange Commission; Investor.gov",
+      "year": 2021,
+      "title": "Understanding Margin Accounts",
+      "details": "SEC Office of Investor Education and Advocacy Investor Bulletin.",
+      "scope_fa": "حساب مارجین، وثیقه، مارجین نگهداری، اخطار افزایش وجه و بستن اجباری؛ مقررات بسته به حوزه قضایی و کارگزار متفاوت است.",
+      "url": "https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-bulletins-29"
+    },
+    {
+      "source_id": "R24",
+      "type": "هشدار نهاد ناظر",
+      "authors": "U.S. Commodity Futures Trading Commission",
+      "year": 2022,
+      "title": "Eight Things You Should Know Before Trading Forex",
+      "details": "CFTC Customer Advisory on over-the-counter forex.",
+      "scope_fa": "ریسک‌های معاملات OTC Forex، انتخاب طرف معامله، هزینه‌ها، اهرم و بررسی ارائه‌دهنده در حوزه قضایی مربوط.",
+      "url": "https://www.cftc.gov/LearnAndProtect/AdvisoriesAndArticles/CustomerAdvisory_MustKnowForex.html"
+    },
+    {
+      "source_id": "R25",
+      "type": "مقاله علمی داوری‌شده",
+      "authors": "Stefan Graf; Ralf Korn",
+      "year": 2020,
+      "title": "A guide to Monte Carlo simulation concepts for assessment of risk-return profiles for regulatory purposes",
+      "details": "European Actuarial Journal, 10, 273–293.",
+      "scope_fa": "مفاهیم شبیه‌سازی مونت‌کارلو برای ارزیابی پروفایل ریسک-بازده، وابستگی به فرض‌های مدل و تفسیر توزیع نتایج.",
+      "url": "https://doi.org/10.1007/s13385-020-00232-3"
+    },
+    {
+      "source_id": "R26",
+      "type": "راهنمای نهاد ناظر",
+      "authors": "U.S. Securities and Exchange Commission; Investor.gov",
+      "year": 2022,
+      "title": "Interested in Margin? Understand Interest.",
+      "details": "SEC Investor Bulletin, 7 April 2022.",
+      "scope_fa": "هزینه بهره مارجین، قرارداد وام کارگزاری، نرخ متغیر و اثر هزینه تأمین مالی بر بازده.",
+      "url": "https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-bulletin-interested-margin-understand-interest"
+    }
+  ]
+}
