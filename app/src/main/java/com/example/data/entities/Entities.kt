@@ -149,6 +149,7 @@ data class TradeEntity(
   val ruleAdherence: Boolean = true,
   val violatedRulesSummary: String = "",
   val stopLossStatus: String = StopLossStatus.UNKNOWN.name,
+  val baseCurrency: String = "",
   val isDraft: Boolean = false,
   val createdAt: Long,
   val updatedAt: Long,

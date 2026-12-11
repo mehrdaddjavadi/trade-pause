@@ -1,7 +1,11 @@
 package com.example.domain.engines
 
+import com.example.core.localization.PersianUtils
+import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.TradeEntity
+import java.util.TimeZone
 import kotlin.math.abs
+import kotlin.math.max
 
 enum class AnalyticsPeriod(val labelFa: String) {
   ALL("کل دوره"),
@@ -9,6 +13,20 @@ enum class AnalyticsPeriod(val labelFa: String) {
   WEEKLY("۷ روز اخیر"),
   MONTHLY("۳۰ روز اخیر"),
   CUSTOM("بازه دلخواه"),
+}
+
+enum class DrawdownDataStatus(val labelFa: String) {
+  COMPLETE_EQUITY_CURVE("منحنی کامل سرمایه بازسازی شد"),
+  INCOMPLETE_EQUITY_DATA("اطلاعات سرمایه اولیه یا مانده میانی ناقص است"),
+  INSUFFICIENT_TRADES("معامله بسته‌شده با نتیجه معتبر برای محاسبه افت وجود ندارد"),
+  INCONSISTENT_EQUITY_OR_CURRENCY("ناسازگاری در ارز پایه یا تداوم مانده حساب"),
+  NO_DATA("داده‌ای برای محاسبه افت وجود ندارد"),
+}
+
+enum class DrawdownMethod(val labelFa: String) {
+  RECONSTRUCTED_EQUITY_CURVE("بازسازی پیوسته منحنی سرمایه حساب"),
+  CUMULATIVE_PNL_FALLBACK("افت تجمعی سود و زیان تحقق‌یافته (بدون درصد سرمایه)"),
+  UNAVAILABLE("غیرقابل محاسبه"),
 }
 
 data class BehavioralCorrelationInsight(
@@ -29,7 +47,17 @@ data class TradeAnalyticsReport(
   val averageLoss: Double?,
   val averageRiskPercent: Double?,
   val profitFactor: Double?,
-  val maxObservedDrawdown: Double?,
+  val maxDrawdownAmount: Double?,
+  val maxDrawdownPercent: Double?,
+  val cumulativePnlDrawdownAmount: Double?,
+  val drawdownDataStatus: DrawdownDataStatus,
+  val drawdownMethod: DrawdownMethod,
+  val drawdownCurrency: String? = null,
+  val drawdownStatusMessage: String = "",
+  val initialEquityUsed: Double? = null,
+  val equityCurvePoints: List<Double> = emptyList(),
+  @Deprecated("Use maxDrawdownPercent instead; never holds currency amounts.")
+  val maxObservedDrawdown: Double? = maxDrawdownPercent,
   val maxConsecutiveWins: Int,
   val maxConsecutiveLosses: Int,
   val ruleAdherencePercent: Double?,
@@ -70,20 +98,33 @@ class AnalyticsEngine {
         AnalyticsPeriod.CUSTOM -> {
           val start = customStartMillis ?: 0L
           val end = customEndMillis ?: nowMillis
-          return trades.filter { it.entryDate in start..end }
+          return trades.filter { (it.exitDate ?: it.entryDate) in start..end }
         }
       }
-    return trades.filter { it.entryDate >= cutoff }
+    return trades.filter { (it.exitDate ?: it.entryDate) >= cutoff }
   }
 
   fun computeReport(
     trades: List<TradeEntity>,
     periodLabel: String,
     defaultRiskLimitPct: Double,
+    initialEquity: Double? = null,
+    dailySnapshots: List<DailyEquitySnapshotEntity> = emptyList(),
+    expectedBaseCurrency: String? = null,
+    timeZone: TimeZone = TimeZone.getDefault(),
   ): TradeAnalyticsReport {
     val drafts = trades.count { it.isDraft }
-    val finalized = trades.filter { !it.isDraft }.sortedBy { it.entryDate }
-    val withResult = finalized.filter { it.netResult != null }
+    val finalized =
+      trades
+        .filter { !it.isDraft }
+        .sortedWith(
+          compareBy<TradeEntity>(
+            { it.exitDate ?: it.entryDate },
+            { it.entryDate },
+            { it.createdAt },
+            { it.id },
+          )
+        )
 
     if (finalized.isEmpty()) {
       return TradeAnalyticsReport(
@@ -97,7 +138,15 @@ class AnalyticsEngine {
         averageLoss = null,
         averageRiskPercent = null,
         profitFactor = null,
-        maxObservedDrawdown = null,
+        maxDrawdownAmount = null,
+        maxDrawdownPercent = null,
+        cumulativePnlDrawdownAmount = null,
+        drawdownDataStatus = DrawdownDataStatus.NO_DATA,
+        drawdownMethod = DrawdownMethod.UNAVAILABLE,
+        drawdownCurrency = expectedBaseCurrency?.trim()?.takeIf { it.isNotEmpty() },
+        drawdownStatusMessage = "در این بازه معامله نهایی‌شده‌ای ثبت نشده است.",
+        initialEquityUsed = null,
+        equityCurvePoints = emptyList(),
         maxConsecutiveWins = 0,
         maxConsecutiveLosses = 0,
         ruleAdherencePercent = null,
@@ -111,15 +160,17 @@ class AnalyticsEngine {
       )
     }
 
-    val wins = withResult.filter { (it.netResult ?: 0.0) > 0.0 }
-    val losses = withResult.filter { (it.netResult ?: 0.0) < 0.0 }
+    val closedTrades = finalized.filter { isClosedTrade(it) }
+    val withValidResult = closedTrades.filter { it.netResult != null && it.netResult.isFinite() }
+    val wins = withValidResult.filter { (it.netResult ?: 0.0) > 0.0 }
+    val losses = withValidResult.filter { (it.netResult ?: 0.0) < 0.0 }
     val winRate =
-      if (withResult.isNotEmpty()) (wins.size.toDouble() / withResult.size) * 100.0 else null
+      if (withValidResult.isNotEmpty()) (wins.size.toDouble() / withValidResult.size) * 100.0 else null
 
     val avgWin = if (wins.isNotEmpty()) wins.mapNotNull { it.netResult }.average() else null
     val avgLoss = if (losses.isNotEmpty()) losses.mapNotNull { it.netResult }.average() else null
 
-    val risks = finalized.mapNotNull { it.riskPercentage }
+    val risks = finalized.mapNotNull { it.riskPercentage?.takeIf { r -> r.isFinite() && r > 0.0 } }
     val avgRisk = if (risks.isNotEmpty()) risks.average() else null
 
     val grossWins = wins.sumOf { it.netResult ?: 0.0 }
@@ -127,7 +178,7 @@ class AnalyticsEngine {
     val profitFactor =
       if (wins.isNotEmpty() && grossLossesAbs > 1e-9) grossWins / grossLossesAbs else null
 
-    // Streaks & Cumulative P&L series
+    // Streaks & Cumulative P&L series (finite realized netResult only)
     var curWins = 0
     var maxWins = 0
     var curLosses = 0
@@ -135,7 +186,7 @@ class AnalyticsEngine {
     var runningPnl = 0.0
     val series = mutableListOf<Double>()
 
-    for (t in withResult) {
+    for (t in withValidResult) {
       val net = t.netResult ?: continue
       runningPnl += net
       series.add(runningPnl)
@@ -153,31 +204,31 @@ class AnalyticsEngine {
       }
     }
 
-    // Sequential maximum drawdown: prefer recorded account balanceAfter when >= 2 trades have it
-    val sequentialBalances = finalized.mapNotNull { it.balanceAfter }
-    val maxDrawdown =
-      when {
-        sequentialBalances.size >= 2 -> computeMaxDrawdownPercent(sequentialBalances)
-        series.size >= 3 -> computeAbsoluteDrawdown(series)
-        else -> null
-      }
+    val drawdownOutcome =
+      evaluateDrawdownAndEquity(
+        closedTrades = closedTrades,
+        initialEquity = initialEquity,
+        dailySnapshots = dailySnapshots,
+        expectedBaseCurrency = expectedBaseCurrency,
+        timeZone = timeZone,
+      )
 
     val ruleAdherence = (finalized.count { it.ruleAdherence }.toDouble() / finalized.size) * 100.0
 
     val emotionalBars =
-      withResult
+      withValidResult
         .groupBy { it.emotionalState.ifBlank { "ثبت‌نشده" } }
         .map { (emotion, group) ->
           emotion to group.mapNotNull { it.netResult }.average()
         }
         .sortedByDescending { it.second }
 
-    val correlations = buildCorrelations(finalized, withResult, defaultRiskLimitPct)
+    val correlations = buildCorrelations(finalized, withValidResult, defaultRiskLimitPct)
 
     return TradeAnalyticsReport(
       totalTrades = finalized.size,
       draftCount = drafts,
-      closedWithResultCount = withResult.size,
+      closedWithResultCount = withValidResult.size,
       winningTrades = wins.size,
       losingTrades = losses.size,
       winRatePercent = winRate,
@@ -185,7 +236,15 @@ class AnalyticsEngine {
       averageLoss = avgLoss,
       averageRiskPercent = avgRisk,
       profitFactor = profitFactor,
-      maxObservedDrawdown = maxDrawdown,
+      maxDrawdownAmount = drawdownOutcome.maxDrawdownAmount,
+      maxDrawdownPercent = drawdownOutcome.maxDrawdownPercent,
+      cumulativePnlDrawdownAmount = drawdownOutcome.cumulativePnlDrawdownAmount,
+      drawdownDataStatus = drawdownOutcome.status,
+      drawdownMethod = drawdownOutcome.method,
+      drawdownCurrency = drawdownOutcome.currency,
+      drawdownStatusMessage = drawdownOutcome.statusMessage,
+      initialEquityUsed = drawdownOutcome.initialEquityUsed,
+      equityCurvePoints = drawdownOutcome.equityCurvePoints,
       maxConsecutiveWins = maxWins,
       maxConsecutiveLosses = maxLosses,
       ruleAdherencePercent = ruleAdherence,
@@ -195,36 +254,344 @@ class AnalyticsEngine {
       correlations = correlations,
       periodDescription = periodLabel,
       insufficientDataMessage =
-        if (withResult.size < 3) {
-          "برای تحلیل‌های همبستگی دقیق‌تر حداقل ۳ معامله با نتیجه ثبت‌شده نیاز است (تعداد فعلی: ${withResult.size})."
+        if (withValidResult.size < 3) {
+          "برای تحلیل‌های همبستگی دقیق‌تر حداقل ۳ معامله با نتیجه ثبت‌شده نیاز است (تعداد فعلی: ${withValidResult.size})."
         } else {
           null
         },
     )
   }
 
-  private fun computeMaxDrawdownPercent(balances: List<Double>): Double {
-    var peak = balances.first()
-    var maxDdPct = 0.0
-    for (b in balances) {
-      if (b > peak) peak = b
-      if (peak > 1e-9) {
-        val dd = ((peak - b) / peak) * 100.0
-        if (dd > maxDdPct) maxDdPct = dd
-      }
-    }
-    return maxDdPct
+  private fun isClosedTrade(trade: TradeEntity): Boolean {
+    return trade.netResult != null ||
+      trade.exitDate != null ||
+      trade.balanceAfter != null ||
+      trade.exitPrice != null
   }
 
-  private fun computeAbsoluteDrawdown(cumulativePnl: List<Double>): Double {
-    var peak = 0.0
-    var maxDd = 0.0
-    for (v in cumulativePnl) {
-      if (v > peak) peak = v
-      val dd = peak - v
-      if (dd > maxDd) maxDd = dd
+  private data class DrawdownEvaluationOutcome(
+    val maxDrawdownAmount: Double?,
+    val maxDrawdownPercent: Double?,
+    val cumulativePnlDrawdownAmount: Double?,
+    val status: DrawdownDataStatus,
+    val method: DrawdownMethod,
+    val currency: String?,
+    val statusMessage: String,
+    val initialEquityUsed: Double?,
+    val equityCurvePoints: List<Double>,
+  )
+
+  private fun evaluateDrawdownAndEquity(
+    closedTrades: List<TradeEntity>,
+    initialEquity: Double?,
+    dailySnapshots: List<DailyEquitySnapshotEntity>,
+    expectedBaseCurrency: String?,
+    timeZone: TimeZone,
+  ): DrawdownEvaluationOutcome {
+    val normalizedExpectedCurrency = expectedBaseCurrency?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+
+    if (closedTrades.isEmpty()) {
+      return DrawdownEvaluationOutcome(
+        maxDrawdownAmount = null,
+        maxDrawdownPercent = null,
+        cumulativePnlDrawdownAmount = null,
+        status = DrawdownDataStatus.INSUFFICIENT_TRADES,
+        method = DrawdownMethod.UNAVAILABLE,
+        currency = normalizedExpectedCurrency,
+        statusMessage = "هنوز معامله بسته‌شده‌ای با نتیجه نهایی ثبت نشده است؛ فقط معاملات باز وجود دارند.",
+        initialEquityUsed = null,
+        equityCurvePoints = emptyList(),
+      )
     }
-    return maxDd
+
+    // 1. Validate currency homogeneity across all closed trades
+    val distinctCurrencies =
+      closedTrades
+        .mapNotNull { it.baseCurrency.trim().uppercase().takeIf { c -> c.isNotEmpty() } }
+        .distinct()
+    val hasCurrencyConflict =
+      distinctCurrencies.size > 1 ||
+        (normalizedExpectedCurrency != null && distinctCurrencies.any { it != normalizedExpectedCurrency })
+    if (hasCurrencyConflict) {
+      val foundList = (distinctCurrencies + listOfNotNull(normalizedExpectedCurrency)).distinct().joinToString(" / ")
+      return DrawdownEvaluationOutcome(
+        maxDrawdownAmount = null,
+        maxDrawdownPercent = null,
+        cumulativePnlDrawdownAmount = null,
+        status = DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY,
+        method = DrawdownMethod.UNAVAILABLE,
+        currency = null,
+        statusMessage =
+          "ارز پایه معاملات در این بازه یکسان نیست ($foundList). برای جلوگیری از جمع یا درصد گمراه‌کننده، افت سرمایه و افت تجمعی سود و زیان محاسبه نشد.",
+        initialEquityUsed = null,
+        equityCurvePoints = emptyList(),
+      )
+    }
+    var resolvedCurrency = distinctCurrencies.firstOrNull() ?: normalizedExpectedCurrency
+
+    // 2. Validate chronological timestamp sanity (exitDate must not precede entryDate)
+    val invalidTimestampTrades = closedTrades.filter { it.exitDate != null && it.exitDate < it.entryDate }
+    if (invalidTimestampTrades.isNotEmpty()) {
+      return DrawdownEvaluationOutcome(
+        maxDrawdownAmount = null,
+        maxDrawdownPercent = null,
+        cumulativePnlDrawdownAmount = null,
+        status = DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY,
+        method = DrawdownMethod.UNAVAILABLE,
+        currency = resolvedCurrency,
+        statusMessage =
+          "در ${invalidTimestampTrades.size} معامله، زمان بسته شدن پیش از زمان ورود ثبت شده است؛ توالی زمانی منحنی سرمایه و سود/زیان قابل اتکا نیست.",
+        initialEquityUsed = null,
+        equityCurvePoints = emptyList(),
+      )
+    }
+
+    // 3. Validate realized netResult completeness (never silently drop closed trades with missing/non-finite netResult)
+    val invalidOrMissingNetCount = closedTrades.count { it.netResult == null || !it.netResult.isFinite() }
+    if (invalidOrMissingNetCount > 0) {
+      return DrawdownEvaluationOutcome(
+        maxDrawdownAmount = null,
+        maxDrawdownPercent = null,
+        cumulativePnlDrawdownAmount = null,
+        status = DrawdownDataStatus.INCOMPLETE_EQUITY_DATA,
+        method = DrawdownMethod.UNAVAILABLE,
+        currency = resolvedCurrency,
+        statusMessage =
+          "$invalidOrMissingNetCount معامله بسته‌شده فاقد سود/زیان خالص معتبر است؛ بدون حذف رکوردهای ناقص، افت سرمایه و افت تجمعی قابل محاسبه نیست.",
+        initialEquityUsed = null,
+        equityCurvePoints = emptyList(),
+      )
+    }
+
+    // All closed trades have valid finite netResult and consistent currency -> cumulative P&L decline is valid.
+    val cumulativePnlDrawdown = computeCumulativePnlDrawdown(closedTrades)
+
+    // 4. Identify and validate initial equity before the first closed trade
+    val firstTrade = closedTrades.first()
+    val firstBalanceBefore = firstTrade.balanceBefore
+    val firstTradeDateKey = PersianUtils.formatLocalDateKey(firstTrade.exitDate ?: firstTrade.entryDate, timeZone)
+    val matchingSnapshot =
+      dailySnapshots
+        .firstOrNull { it.tradingDate == firstTradeDateKey && it.isConfirmed }
+
+    if (initialEquity != null && (!initialEquity.isFinite() || initialEquity <= 0.0)) {
+      return DrawdownEvaluationOutcome(
+        maxDrawdownAmount = null,
+        maxDrawdownPercent = null,
+        cumulativePnlDrawdownAmount = cumulativePnlDrawdown,
+        status = DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY,
+        method = DrawdownMethod.CUMULATIVE_PNL_FALLBACK,
+        currency = resolvedCurrency,
+        statusMessage =
+          "مقدار سرمایه اولیه نامعتبر یا غیرمثبت است؛ درصد افت سرمایه محاسبه نشد و فقط افت تجمعی سود و زیان نمایش داده می‌شود.",
+        initialEquityUsed = null,
+        equityCurvePoints = emptyList(),
+      )
+    }
+
+    if (firstBalanceBefore != null && (!firstBalanceBefore.isFinite() || firstBalanceBefore <= 0.0)) {
+      return DrawdownEvaluationOutcome(
+        maxDrawdownAmount = null,
+        maxDrawdownPercent = null,
+        cumulativePnlDrawdownAmount = cumulativePnlDrawdown,
+        status = DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY,
+        method = DrawdownMethod.CUMULATIVE_PNL_FALLBACK,
+        currency = resolvedCurrency,
+        statusMessage =
+          "موجودی قبل از اولین معامله نامعتبر یا غیرمثبت است؛ درصد افت سرمایه محاسبه نشد و فقط افت تجمعی سود و زیان نمایش داده می‌شود.",
+        initialEquityUsed = null,
+        equityCurvePoints = emptyList(),
+      )
+    }
+
+    val snapshotEquity: Double? =
+      if (initialEquity == null && firstTrade.balanceBefore == null && matchingSnapshot != null) {
+        val snapCurrency = matchingSnapshot.baseCurrency.trim().uppercase().takeIf { it.isNotEmpty() }
+        if (snapCurrency != null && resolvedCurrency != null && snapCurrency != resolvedCurrency) {
+          return DrawdownEvaluationOutcome(
+            maxDrawdownAmount = null,
+            maxDrawdownPercent = null,
+            cumulativePnlDrawdownAmount = null,
+            status = DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY,
+            method = DrawdownMethod.UNAVAILABLE,
+            currency = null,
+            statusMessage =
+              "ارز اسنپ‌شات سرمایه روزانه ($snapCurrency) با ارز معاملات ($resolvedCurrency) مغایرت دارد.",
+            initialEquityUsed = null,
+            equityCurvePoints = emptyList(),
+          )
+        }
+        if (resolvedCurrency == null && snapCurrency != null) {
+          resolvedCurrency = snapCurrency
+        }
+        matchingSnapshot.startingEquity.takeIf { it.isFinite() && it > 0.0 }
+      } else {
+        null
+      }
+
+    val resolvedInitialEquity: Double =
+      (initialEquity ?: firstTrade.balanceBefore ?: snapshotEquity)
+        ?: return DrawdownEvaluationOutcome(
+          maxDrawdownAmount = null,
+          maxDrawdownPercent = null,
+          cumulativePnlDrawdownAmount = cumulativePnlDrawdown,
+          status = DrawdownDataStatus.INCOMPLETE_EQUITY_DATA,
+          method = DrawdownMethod.CUMULATIVE_PNL_FALLBACK,
+          currency = resolvedCurrency,
+          statusMessage =
+            "سرمایه اولیه پیش از اولین معامله ثبت نشده است؛ برای جلوگیری از درصد افت ساختگی، درصد افت سرمایه محاسبه نشد و فقط افت تجمعی سود و زیان نمایش داده می‌شود.",
+          initialEquityUsed = null,
+          equityCurvePoints = emptyList(),
+        )
+
+    // 5. Reconstruct and validate the complete chronological equity curve
+    val equityPoints = mutableListOf(resolvedInitialEquity)
+    var currentEquity: Double = resolvedInitialEquity
+
+    for ((index, trade) in closedTrades.withIndex()) {
+      val net = trade.netResult!!
+      val balBefore = trade.balanceBefore
+      if (balBefore != null) {
+        if (!balBefore.isFinite() || balBefore <= 0.0) {
+          return DrawdownEvaluationOutcome(
+            maxDrawdownAmount = null,
+            maxDrawdownPercent = null,
+            cumulativePnlDrawdownAmount = cumulativePnlDrawdown,
+            status = DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY,
+            method = DrawdownMethod.CUMULATIVE_PNL_FALLBACK,
+            currency = resolvedCurrency,
+            statusMessage =
+              "در معامله «${trade.symbol}» مقدار موجودی قبل نامعتبر است؛ درصد افت سرمایه قابل محاسبه نیست.",
+            initialEquityUsed = null,
+            equityCurvePoints = emptyList(),
+          )
+        }
+        val beforeTolerance = max(0.01, abs(currentEquity) * 1e-4)
+        if (abs(balBefore - currentEquity) > beforeTolerance) {
+          val reason =
+            if (index == 0) "موجودی قبل از اولین معامله با سرمایه اولیه هم‌خوانی ندارد"
+            else "بین معاملات گسستگی مانده حساب (واریز/برداشت یا پایه سرمایه متفاوت) وجود دارد"
+          return DrawdownEvaluationOutcome(
+            maxDrawdownAmount = null,
+            maxDrawdownPercent = null,
+            cumulativePnlDrawdownAmount = cumulativePnlDrawdown,
+            status = DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY,
+            method = DrawdownMethod.CUMULATIVE_PNL_FALLBACK,
+            currency = resolvedCurrency,
+            statusMessage =
+              "$reason؛ درصد افت سرمایه واقعی محاسبه نشد و فقط افت تجمعی سود و زیان نمایش داده می‌شود.",
+            initialEquityUsed = null,
+            equityCurvePoints = emptyList(),
+          )
+        }
+      }
+
+      val balAfter = trade.balanceAfter
+      if (balAfter == null) {
+        return DrawdownEvaluationOutcome(
+          maxDrawdownAmount = null,
+          maxDrawdownPercent = null,
+          cumulativePnlDrawdownAmount = cumulativePnlDrawdown,
+          status = DrawdownDataStatus.INCOMPLETE_EQUITY_DATA,
+          method = DrawdownMethod.CUMULATIVE_PNL_FALLBACK,
+          currency = resolvedCurrency,
+          statusMessage =
+            "در معامله «${trade.symbol}» مانده حساب پس از معامله ثبت نشده است؛ بدون حذف رکوردهای ناقص، درصد افت سرمایه محاسبه نشد و فقط افت تجمعی سود و زیان گزارش می‌شود.",
+          initialEquityUsed = null,
+          equityCurvePoints = emptyList(),
+        )
+      }
+      if (!balAfter.isFinite() || balAfter < 0.0) {
+        return DrawdownEvaluationOutcome(
+          maxDrawdownAmount = null,
+          maxDrawdownPercent = null,
+          cumulativePnlDrawdownAmount = cumulativePnlDrawdown,
+          status = DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY,
+          method = DrawdownMethod.CUMULATIVE_PNL_FALLBACK,
+          currency = resolvedCurrency,
+          statusMessage =
+            "مقدار مانده حساب پس از معامله «${trade.symbol}» نامعتبر است؛ درصد افت سرمایه محاسبه نشد.",
+          initialEquityUsed = null,
+          equityCurvePoints = emptyList(),
+        )
+      }
+
+      val expectedAfter = currentEquity + net
+      val afterTolerance = max(0.01, max(abs(currentEquity), abs(balAfter)) * 1e-4)
+      if (abs(expectedAfter - balAfter) > afterTolerance) {
+        return DrawdownEvaluationOutcome(
+          maxDrawdownAmount = null,
+          maxDrawdownPercent = null,
+          cumulativePnlDrawdownAmount = cumulativePnlDrawdown,
+          status = DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY,
+          method = DrawdownMethod.CUMULATIVE_PNL_FALLBACK,
+          currency = resolvedCurrency,
+          statusMessage =
+            "مانده بعد از معامله «${trade.symbol}» با جمع موجودی قبلی و سود/زیان خالص هم‌خوانی ندارد؛ درصد افت سرمایه محاسبه نشد.",
+          initialEquityUsed = null,
+          equityCurvePoints = emptyList(),
+        )
+      }
+
+      currentEquity = balAfter
+      equityPoints.add(currentEquity)
+    }
+
+    // 6. Calculate PeakEquity, MaxDrawdownAmount, and MaxDrawdownPercent independently
+    var peakEquity = equityPoints.first()
+    var maxDdAmount = 0.0
+    var maxDdPercent = 0.0
+
+    for (equity in equityPoints) {
+      if (!equity.isFinite()) {
+        return DrawdownEvaluationOutcome(
+          maxDrawdownAmount = null,
+          maxDrawdownPercent = null,
+          cumulativePnlDrawdownAmount = cumulativePnlDrawdown,
+          status = DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY,
+          method = DrawdownMethod.CUMULATIVE_PNL_FALLBACK,
+          currency = resolvedCurrency,
+          statusMessage = "مقدار غیرمعتبر در منحنی سرمایه شناسایی شد.",
+          initialEquityUsed = null,
+          equityCurvePoints = emptyList(),
+        )
+      }
+      if (equity > peakEquity) {
+        peakEquity = equity
+      }
+      if (peakEquity > 0.0) {
+        val ddAmount = (peakEquity - equity).coerceAtLeast(0.0)
+        val ddPercent = (ddAmount / peakEquity) * 100.0
+        if (ddAmount > maxDdAmount) maxDdAmount = ddAmount
+        if (ddPercent > maxDdPercent) maxDdPercent = ddPercent
+      }
+    }
+
+    return DrawdownEvaluationOutcome(
+      maxDrawdownAmount = maxDdAmount,
+      maxDrawdownPercent = maxDdPercent,
+      cumulativePnlDrawdownAmount = cumulativePnlDrawdown,
+      status = DrawdownDataStatus.COMPLETE_EQUITY_CURVE,
+      method = DrawdownMethod.RECONSTRUCTED_EQUITY_CURVE,
+      currency = resolvedCurrency,
+      statusMessage =
+        "منحنی پیوسته سرمایه بر اساس سرمایه اولیه و ترتیب زمانی ${closedTrades.size} معامله بسته‌شده بازسازی و راستی‌آزمایی شد.",
+      initialEquityUsed = resolvedInitialEquity,
+      equityCurvePoints = equityPoints,
+    )
+  }
+
+  private fun computeCumulativePnlDrawdown(closedTrades: List<TradeEntity>): Double {
+    var peak = 0.0
+    var running = 0.0
+    var maxDecline = 0.0
+    for (t in closedTrades) {
+      running += t.netResult ?: 0.0
+      if (running > peak) peak = running
+      val decline = (peak - running).coerceAtLeast(0.0)
+      if (decline > maxDecline) maxDecline = decline
+    }
+    return maxDecline
   }
 
   private fun buildCorrelations(
@@ -311,7 +678,7 @@ class AnalyticsEngine {
   }
 
   fun simulateRespectStopLoss(trades: List<TradeEntity>): WhatIfReport {
-    val withResult = trades.filter { !it.isDraft && it.netResult != null }
+    val withResult = trades.filter { !it.isDraft && it.netResult != null && it.netResult.isFinite() }
     var actual = 0.0
     var simulated = 0.0
     var affected = 0
@@ -347,7 +714,7 @@ class AnalyticsEngine {
   }
 
   fun simulateCapRiskToLimit(trades: List<TradeEntity>, targetRiskPct: Double): WhatIfReport {
-    val withResult = trades.filter { !it.isDraft && it.netResult != null }
+    val withResult = trades.filter { !it.isDraft && it.netResult != null && it.netResult.isFinite() }
     var actual = 0.0
     var simulated = 0.0
     var affected = 0
@@ -377,7 +744,10 @@ class AnalyticsEngine {
   }
 
   fun simulateRespectDailyMaxTrades(trades: List<TradeEntity>, maxDailyTrades: Int): WhatIfReport {
-    val withResult = trades.filter { !it.isDraft && it.netResult != null }.sortedBy { it.entryDate }
+    val withResult =
+      trades
+        .filter { !it.isDraft && it.netResult != null && it.netResult.isFinite() }
+        .sortedBy { it.exitDate ?: it.entryDate }
     val dayCounts = mutableMapOf<String, Int>()
     val cal = java.util.Calendar.getInstance()
     var actual = 0.0
@@ -387,7 +757,7 @@ class AnalyticsEngine {
     for (t in withResult) {
       val net = t.netResult ?: continue
       actual += net
-      cal.timeInMillis = t.entryDate
+      cal.timeInMillis = t.exitDate ?: t.entryDate
       val key = "${cal.get(java.util.Calendar.YEAR)}-${cal.get(java.util.Calendar.DAY_OF_YEAR)}"
       val currentCount = (dayCounts[key] ?: 0) + 1
       dayCounts[key] = currentCount

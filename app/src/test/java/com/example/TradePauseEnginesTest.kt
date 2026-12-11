@@ -5,10 +5,13 @@ import com.example.core.localization.NumeralStyle
 import com.example.core.localization.PersianUtils
 import com.example.data.entities.AssessmentAnswerEntity
 import com.example.data.entities.BehavioralAssessmentEntity
+import com.example.data.entities.DailyEquitySnapshotEntity
 import com.example.data.entities.StopLossStatus
 import com.example.data.entities.TradeEntity
 import com.example.data.entities.TradingRuleEntity
 import com.example.domain.engines.AnalyticsEngine
+import com.example.domain.engines.DrawdownDataStatus
+import com.example.domain.engines.DrawdownMethod
 import com.example.domain.engines.MarketCategory
 import com.example.domain.engines.PreTradeChecklistInput
 import com.example.domain.engines.ReadinessStatus
@@ -600,9 +603,12 @@ class TradePauseEnginesTest {
     val now = System.currentTimeMillis()
     val sampleTrades =
       listOf(
-        makeTrade("t1", net = 100.0, risk = 1.0, balAfter = 1100.0, time = now - 3000),
-        makeTrade("t2", net = -50.0, risk = 1.0, balAfter = 1050.0, time = now - 2000, adhered = false),
-        makeTrade("t3", net = 150.0, risk = 2.5, balAfter = 1200.0, time = now - 1000),
+        makeTrade("t1", net = 100.0, risk = 1.0, balAfter = 1100.0, time = now - 3000)
+          .copy(balanceBefore = 1000.0, exitDate = now - 2900),
+        makeTrade("t2", net = -50.0, risk = 1.0, balAfter = 1050.0, time = now - 2000, adhered = false)
+          .copy(balanceBefore = 1100.0, exitDate = now - 1900),
+        makeTrade("t3", net = 150.0, risk = 2.5, balAfter = 1200.0, time = now - 1000)
+          .copy(balanceBefore = 1050.0, exitDate = now - 900),
       )
     val report = analyticsEngine.computeReport(sampleTrades, "کل", 1.5)
     assertEquals(3, report.totalTrades)
@@ -610,7 +616,9 @@ class TradePauseEnginesTest {
     assertEquals(1, report.losingTrades)
     assertEquals(200.0, report.totalNetPnl, 1e-6)
     assertEquals(5.0, report.profitFactor ?: 0.0, 1e-6) // 250 / 50
-    assertTrue((report.maxObservedDrawdown ?: 0.0) > 4.0)
+    assertEquals(DrawdownDataStatus.COMPLETE_EQUITY_CURVE, report.drawdownDataStatus)
+    assertEquals(50.0, report.maxDrawdownAmount ?: 0.0, 1e-6)
+    assertEquals((50.0 / 1100.0) * 100.0, report.maxDrawdownPercent ?: 0.0, 1e-6)
 
     val whatIfCap = analyticsEngine.simulateCapRiskToLimit(sampleTrades, 1.0)
     assertEquals(1, whatIfCap.affectedTradesCount)
@@ -1249,6 +1257,305 @@ class TradePauseEnginesTest {
     assertEquals(3, partial.contributingTrades) // draft excluded
     // Normalized weights: (75 * 0.40 + 33 * 0.35) / (0.40 + 0.35) = (30 + 11.55) / 0.75 = 55.4 -> 55
     assertEquals(55, partial.score)
+  }
+
+  // Drawdown Test 1: Equity curve containing sequential profits and losses
+  @Test
+  fun analyticsDrawdown_1_equityCurveWithSequentialProfitsAndLosses() {
+    val t0 = utcTimestamp(2026, 12, 10, 8, 0)
+    val trades =
+      listOf(
+        makeTrade("t1", net = 200.0, risk = 1.0, balAfter = 1200.0, time = t0)
+          .copy(balanceBefore = 1000.0, exitDate = t0 + 1000, baseCurrency = "USDT"),
+        makeTrade("t2", net = -150.0, risk = 1.0, balAfter = 1050.0, time = t0 + 2000)
+          .copy(balanceBefore = 1200.0, exitDate = t0 + 3000, baseCurrency = "USDT"),
+        makeTrade("t3", net = -150.0, risk = 1.0, balAfter = 900.0, time = t0 + 4000)
+          .copy(balanceBefore = 1050.0, exitDate = t0 + 5000, baseCurrency = "USDT"),
+        makeTrade("t4", net = 360.0, risk = 1.0, balAfter = 1260.0, time = t0 + 6000)
+          .copy(balanceBefore = 900.0, exitDate = t0 + 7000, baseCurrency = "USDT"),
+      )
+
+    val report = analyticsEngine.computeReport(trades, "کل", 1.5)
+    assertEquals(DrawdownDataStatus.COMPLETE_EQUITY_CURVE, report.drawdownDataStatus)
+    assertEquals(DrawdownMethod.RECONSTRUCTED_EQUITY_CURVE, report.drawdownMethod)
+    assertEquals(1000.0, report.initialEquityUsed ?: 0.0, 1e-6)
+    assertEquals(listOf(1000.0, 1200.0, 1050.0, 900.0, 1260.0), report.equityCurvePoints)
+    assertEquals(300.0, report.maxDrawdownAmount ?: 0.0, 1e-6)
+    assertEquals(25.0, report.maxDrawdownPercent ?: 0.0, 1e-6) // (1200 - 900) / 1200 = 25%
+    assertEquals(300.0, report.cumulativePnlDrawdownAmount ?: 0.0, 1e-6)
+    assertEquals("USDT", report.drawdownCurrency)
+  }
+
+  // Drawdown Test 2: Correct percentage drawdown with known initial equity (parameter & snapshot)
+  @Test
+  fun analyticsDrawdown_2_correctPercentageDrawdownWithKnownInitialEquity() {
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val t0 = utcTimestamp(2026, 12, 10, 9, 0)
+    val trades =
+      listOf(
+        makeTrade("t1", net = 500.0, risk = 1.0, balAfter = 2500.0, time = t0)
+          .copy(balanceBefore = null, exitDate = t0 + 1000, baseCurrency = "USD"),
+        makeTrade("t2", net = -500.0, risk = 1.0, balAfter = 2000.0, time = t0 + 2000)
+          .copy(balanceBefore = null, exitDate = t0 + 3000, baseCurrency = "USD"),
+      )
+
+    // Via explicit initialEquity parameter
+    val viaParam = analyticsEngine.computeReport(trades, "امروز", 1.0, initialEquity = 2000.0, timeZone = utc)
+    assertEquals(DrawdownDataStatus.COMPLETE_EQUITY_CURVE, viaParam.drawdownDataStatus)
+    assertEquals(500.0, viaParam.maxDrawdownAmount ?: 0.0, 1e-6)
+    assertEquals(20.0, viaParam.maxDrawdownPercent ?: 0.0, 1e-6) // 500 / 2500 = 20%
+
+    // Via confirmed DailyEquitySnapshotEntity
+    val snap = DailyEquitySnapshotEntity("2026-12-10", 2000.0, "USD", isConfirmed = true, 1L, 1L)
+    val viaSnapshot = analyticsEngine.computeReport(trades, "امروز", 1.0, dailySnapshots = listOf(snap), timeZone = utc)
+    assertEquals(DrawdownDataStatus.COMPLETE_EQUITY_CURVE, viaSnapshot.drawdownDataStatus)
+    assertEquals(2000.0, viaSnapshot.initialEquityUsed ?: 0.0, 1e-6)
+    assertEquals(20.0, viaSnapshot.maxDrawdownPercent ?: 0.0, 1e-6)
+  }
+
+  // Drawdown Test 3: Correct absolute drawdown amount
+  @Test
+  fun analyticsDrawdown_3_correctAbsoluteDrawdownAmount() {
+    val t0 = utcTimestamp(2026, 12, 10, 8, 0)
+    val trades =
+      listOf(
+        makeTrade("t1", net = 500.0, risk = 1.0, balAfter = 5500.0, time = t0)
+          .copy(balanceBefore = 5000.0, exitDate = t0 + 1000, baseCurrency = "USDT"),
+        makeTrade("t2", net = -1100.0, risk = 1.0, balAfter = 4400.0, time = t0 + 2000)
+          .copy(balanceBefore = 5500.0, exitDate = t0 + 3000, baseCurrency = "USDT"),
+      )
+
+    val report = analyticsEngine.computeReport(trades, "کل", 1.0)
+    assertEquals(1100.0, report.maxDrawdownAmount ?: 0.0, 1e-6)
+    assertEquals(20.0, report.maxDrawdownPercent ?: 0.0, 1e-6)
+    assertTrue(report.maxDrawdownAmount!! != report.maxDrawdownPercent!!)
+  }
+
+  // Drawdown Test 4: Drawdown occurring during the first recorded trade
+  @Test
+  fun analyticsDrawdown_4_drawdownDuringFirstRecordedTrade() {
+    val t0 = utcTimestamp(2026, 12, 10, 8, 0)
+    val trades =
+      listOf(
+        makeTrade("t1", net = -200.0, risk = 1.0, balAfter = 800.0, time = t0)
+          .copy(balanceBefore = 1000.0, exitDate = t0 + 1000, baseCurrency = "USDT"),
+        makeTrade("t2", net = 100.0, risk = 1.0, balAfter = 900.0, time = t0 + 2000)
+          .copy(balanceBefore = 800.0, exitDate = t0 + 3000, baseCurrency = "USDT"),
+      )
+
+    val report = analyticsEngine.computeReport(trades, "کل", 1.0)
+    assertEquals(DrawdownDataStatus.COMPLETE_EQUITY_CURVE, report.drawdownDataStatus)
+    // Peak starts at initialEquity (1000.0), NOT after first trade (800.0)!
+    assertEquals(200.0, report.maxDrawdownAmount ?: 0.0, 1e-6)
+    assertEquals(20.0, report.maxDrawdownPercent ?: 0.0, 1e-6)
+    assertEquals(200.0, report.cumulativePnlDrawdownAmount ?: 0.0, 1e-6)
+  }
+
+  // Drawdown Test 5: Missing initial equity
+  @Test
+  fun analyticsDrawdown_5_missingInitialEquity_doesNotFabricatePercent() {
+    val t0 = utcTimestamp(2026, 12, 10, 8, 0)
+    val trades =
+      listOf(
+        makeTrade("t1", net = 100.0, risk = 1.0, balAfter = 1100.0, time = t0)
+          .copy(balanceBefore = null, exitDate = t0 + 1000, baseCurrency = "USDT"),
+        makeTrade("t2", net = -250.0, risk = 1.0, balAfter = 850.0, time = t0 + 2000)
+          .copy(balanceBefore = null, exitDate = t0 + 3000, baseCurrency = "USDT"),
+      )
+
+    val report = analyticsEngine.computeReport(trades, "کل", 1.0)
+    assertEquals(DrawdownDataStatus.INCOMPLETE_EQUITY_DATA, report.drawdownDataStatus)
+    assertEquals(DrawdownMethod.CUMULATIVE_PNL_FALLBACK, report.drawdownMethod)
+    assertNull(report.maxDrawdownAmount)
+    assertNull(report.maxDrawdownPercent)
+    assertEquals(250.0, report.cumulativePnlDrawdownAmount ?: 0.0, 1e-6)
+    assertTrue(report.drawdownStatusMessage.contains("سرمایه اولیه"))
+  }
+
+  // Drawdown Test 6: Missing balanceAfter values (must not silently drop missing record)
+  @Test
+  fun analyticsDrawdown_6_missingBalanceAfter_doesNotSilentlyDropOrFabricatePercent() {
+    val t0 = utcTimestamp(2026, 12, 10, 8, 0)
+    val trades =
+      listOf(
+        makeTrade("t1", net = 100.0, risk = 1.0, balAfter = 1100.0, time = t0)
+          .copy(balanceBefore = 1000.0, exitDate = t0 + 1000, baseCurrency = "USDT"),
+        makeTrade("t2", net = -150.0, risk = 1.0, balAfter = null, time = t0 + 2000)
+          .copy(balanceBefore = 1100.0, exitDate = t0 + 3000, baseCurrency = "USDT"),
+        makeTrade("t3", net = 100.0, risk = 1.0, balAfter = 1050.0, time = t0 + 4000)
+          .copy(balanceBefore = null, exitDate = t0 + 5000, baseCurrency = "USDT"),
+      )
+
+    val report = analyticsEngine.computeReport(trades, "کل", 1.0)
+    assertEquals(DrawdownDataStatus.INCOMPLETE_EQUITY_DATA, report.drawdownDataStatus)
+    assertEquals(DrawdownMethod.CUMULATIVE_PNL_FALLBACK, report.drawdownMethod)
+    assertNull(report.maxDrawdownAmount)
+    assertNull(report.maxDrawdownPercent)
+    // Cumulative P&L sequence: 100 -> -50 -> 50 => peak 100 to -50 = 150
+    assertEquals(150.0, report.cumulativePnlDrawdownAmount ?: 0.0, 1e-6)
+  }
+
+  // Drawdown Test 7: Out-of-order entry and exit timestamps
+  @Test
+  fun analyticsDrawdown_7_outOfOrderEntryAndExitTimestamps_usesActualCloseOrderAndRejectsExitBeforeEntry() {
+    val t0 = utcTimestamp(2026, 12, 10, 8, 0)
+    // Swing trade entered first (t0), closed SECOND (t0 + 4000): +400 (800 -> 1200)
+    val swingWin =
+      makeTrade("swing", net = 400.0, risk = 1.0, balAfter = 1200.0, time = t0)
+        .copy(balanceBefore = 800.0, exitDate = t0 + 4000, baseCurrency = "USDT")
+    // Scalp trade entered second (t0 + 1000), closed FIRST (t0 + 2000): -200 (1000 -> 800)
+    val scalpLoss =
+      makeTrade("scalp", net = -200.0, risk = 1.0, balAfter = 800.0, time = t0 + 1000)
+        .copy(balanceBefore = 1000.0, exitDate = t0 + 2000, baseCurrency = "USDT")
+
+    // Input list passed unsorted (swing first, scalp second)
+    val report = analyticsEngine.computeReport(listOf(swingWin, scalpLoss), "کل", 1.0)
+    assertEquals(DrawdownDataStatus.COMPLETE_EQUITY_CURVE, report.drawdownDataStatus)
+    // True closing order: 1000 -> 800 -> 1200 => 20% drawdown (NOT entry order which would break balance chain!)
+    assertEquals(listOf(1000.0, 800.0, 1200.0), report.equityCurvePoints)
+    assertEquals(200.0, report.maxDrawdownAmount ?: 0.0, 1e-6)
+    assertEquals(20.0, report.maxDrawdownPercent ?: 0.0, 1e-6)
+
+    // Exit timestamp earlier than entry timestamp must be flagged as inconsistent
+    val badTimestampTrade =
+      makeTrade("bad_ts", net = -50.0, risk = 1.0, balAfter = 950.0, time = t0 + 5000)
+        .copy(balanceBefore = 1000.0, exitDate = t0 + 1000, baseCurrency = "USDT")
+    val badReport = analyticsEngine.computeReport(listOf(badTimestampTrade), "کل", 1.0)
+    assertEquals(DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY, badReport.drawdownDataStatus)
+    assertNull(badReport.maxDrawdownAmount)
+    assertNull(badReport.maxDrawdownPercent)
+  }
+
+  // Drawdown Test 8: Invalid and non-finite balance values
+  @Test
+  fun analyticsDrawdown_8_invalidAndNonFiniteBalanceValues_areRejected() {
+    val t0 = utcTimestamp(2026, 12, 10, 8, 0)
+    val nanBalanceAfter =
+      makeTrade("t_nan", net = -50.0, risk = 1.0, balAfter = Double.NaN, time = t0)
+        .copy(balanceBefore = 1000.0, exitDate = t0 + 1000, baseCurrency = "USDT")
+    val nanReport = analyticsEngine.computeReport(listOf(nanBalanceAfter), "کل", 1.0)
+    assertEquals(DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY, nanReport.drawdownDataStatus)
+    assertNull(nanReport.maxDrawdownAmount)
+    assertNull(nanReport.maxDrawdownPercent)
+
+    val infInitial =
+      makeTrade("t_inf", net = -50.0, risk = 1.0, balAfter = 950.0, time = t0)
+        .copy(balanceBefore = Double.POSITIVE_INFINITY, exitDate = t0 + 1000, baseCurrency = "USDT")
+    val infReport = analyticsEngine.computeReport(listOf(infInitial), "کل", 1.0)
+    assertEquals(DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY, infReport.drawdownDataStatus)
+    assertNull(infReport.maxDrawdownPercent)
+
+    val negativeBalance =
+      makeTrade("t_neg", net = -50.0, risk = 1.0, balAfter = -10.0, time = t0)
+        .copy(balanceBefore = 40.0, exitDate = t0 + 1000, baseCurrency = "USDT")
+    val negReport = analyticsEngine.computeReport(listOf(negativeBalance), "کل", 1.0)
+    assertEquals(DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY, negReport.drawdownDataStatus)
+    assertNull(negReport.maxDrawdownPercent)
+  }
+
+  // Drawdown Test 9: Different currencies or inconsistent equity bases
+  @Test
+  fun analyticsDrawdown_9_differentCurrenciesAndInconsistentEquityBases_areRejected() {
+    val t0 = utcTimestamp(2026, 12, 10, 8, 0)
+
+    // 9a: Mixed currencies (USDT + EUR) -> reject both equity drawdown AND cumulative P&L decline
+    val mixedCurrencyTrades =
+      listOf(
+        makeTrade("c1", net = 100.0, risk = 1.0, balAfter = 1100.0, time = t0)
+          .copy(balanceBefore = 1000.0, exitDate = t0 + 1000, baseCurrency = "USDT"),
+        makeTrade("c2", net = -50.0, risk = 1.0, balAfter = 1050.0, time = t0 + 2000)
+          .copy(balanceBefore = 1100.0, exitDate = t0 + 3000, baseCurrency = "EUR"),
+      )
+    val mixedReport = analyticsEngine.computeReport(mixedCurrencyTrades, "کل", 1.0)
+    assertEquals(DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY, mixedReport.drawdownDataStatus)
+    assertEquals(DrawdownMethod.UNAVAILABLE, mixedReport.drawdownMethod)
+    assertNull(mixedReport.maxDrawdownAmount)
+    assertNull(mixedReport.maxDrawdownPercent)
+    assertNull(mixedReport.cumulativePnlDrawdownAmount)
+    assertNull(mixedReport.drawdownCurrency)
+
+    // 9b: Inconsistent equity base / discontinuity (deposit or separate account: 1100 -> 5000)
+    val discontinuousTrades =
+      listOf(
+        makeTrade("b1", net = 100.0, risk = 1.0, balAfter = 1100.0, time = t0)
+          .copy(balanceBefore = 1000.0, exitDate = t0 + 1000, baseCurrency = "USDT"),
+        makeTrade("b2", net = -200.0, risk = 1.0, balAfter = 4800.0, time = t0 + 2000)
+          .copy(balanceBefore = 5000.0, exitDate = t0 + 3000, baseCurrency = "USDT"),
+      )
+    val discReport = analyticsEngine.computeReport(discontinuousTrades, "کل", 1.0)
+    assertEquals(DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY, discReport.drawdownDataStatus)
+    assertNull(discReport.maxDrawdownAmount)
+    assertNull(discReport.maxDrawdownPercent)
+    // Cumulative P&L in same currency is still valid independently
+    assertEquals(200.0, discReport.cumulativePnlDrawdownAmount ?: 0.0, 1e-6)
+  }
+
+  // Drawdown Test 10: Separation of currency amounts and percentages
+  @Test
+  fun analyticsDrawdown_10_separatesCurrencyAmountsFromPercentages() {
+    val t0 = utcTimestamp(2026, 12, 10, 8, 0)
+    // When only cumulative P&L is available, maxDrawdownPercent (and deprecated maxObservedDrawdown) MUST stay null!
+    val pnlOnlyTrades =
+      listOf(
+        makeTrade("p1", net = 300.0, risk = 1.0, balAfter = null, time = t0)
+          .copy(balanceBefore = null, exitDate = t0 + 1000, baseCurrency = "USDT"),
+        makeTrade("p2", net = -120.0, risk = 1.0, balAfter = null, time = t0 + 2000)
+          .copy(balanceBefore = null, exitDate = t0 + 3000, baseCurrency = "USDT"),
+      )
+    val report = analyticsEngine.computeReport(pnlOnlyTrades, "کل", 1.0)
+    assertNull(report.maxDrawdownAmount)
+    assertNull(report.maxDrawdownPercent)
+    @Suppress("DEPRECATION")
+    assertNull(report.maxObservedDrawdown)
+    assertEquals(120.0, report.cumulativePnlDrawdownAmount ?: 0.0, 1e-6)
+  }
+
+  // Drawdown Test 11: Prevention of fabricated percentages when data is incomplete
+  @Test
+  fun analyticsDrawdown_11_preventsFabricatedPercentagesWhenClosedTradeMissingNetResult() {
+    val t0 = utcTimestamp(2026, 12, 10, 8, 0)
+    val trades =
+      listOf(
+        makeTrade("t1", net = 100.0, risk = 1.0, balAfter = 1100.0, time = t0)
+          .copy(balanceBefore = 1000.0, exitDate = t0 + 1000, baseCurrency = "USDT"),
+        // Closed trade (has exitDate) with missing netResult must NOT be silently dropped!
+        makeTrade("t2_missing_net", net = 0.0, risk = 1.0, balAfter = null, time = t0 + 2000)
+          .copy(netResult = null, balanceBefore = 1100.0, exitDate = t0 + 3000, baseCurrency = "USDT"),
+      )
+
+    val report = analyticsEngine.computeReport(trades, "کل", 1.0)
+    assertEquals(DrawdownDataStatus.INCOMPLETE_EQUITY_DATA, report.drawdownDataStatus)
+    assertEquals(DrawdownMethod.UNAVAILABLE, report.drawdownMethod)
+    assertNull(report.maxDrawdownAmount)
+    assertNull(report.maxDrawdownPercent)
+    assertNull(report.cumulativePnlDrawdownAmount)
+  }
+
+  // Drawdown Test 12: Correct handling of cumulative P&L drawdown across multiple peaks and wins
+  @Test
+  fun analyticsDrawdown_12_cumulativePnlDrawdownHandling() {
+    val t0 = utcTimestamp(2026, 12, 10, 8, 0)
+    // Monotonically profitable -> 0.0 cumulative P&L decline
+    val onlyWins =
+      listOf(
+        makeTrade("w1", net = 50.0, risk = 1.0, balAfter = null, time = t0).copy(exitDate = t0 + 1000, baseCurrency = "USDT"),
+        makeTrade("w2", net = 100.0, risk = 1.0, balAfter = null, time = t0 + 2000).copy(exitDate = t0 + 3000, baseCurrency = "USDT"),
+      )
+    val winsReport = analyticsEngine.computeReport(onlyWins, "کل", 1.0)
+    assertEquals(0.0, winsReport.cumulativePnlDrawdownAmount ?: -1.0, 1e-6)
+    assertNull(winsReport.maxDrawdownPercent)
+
+    // Multi-peak series: +100 (cum 100, peak 100), -40 (cum 60, dd 40), +80 (cum 140, peak 140), -90 (cum 50, dd 90)
+    val multiPeak =
+      listOf(
+        makeTrade("m1", net = 100.0, risk = 1.0, balAfter = null, time = t0).copy(exitDate = t0 + 1000, baseCurrency = "USDT"),
+        makeTrade("m2", net = -40.0, risk = 1.0, balAfter = null, time = t0 + 2000).copy(exitDate = t0 + 3000, baseCurrency = "USDT"),
+        makeTrade("m3", net = 80.0, risk = 1.0, balAfter = null, time = t0 + 4000).copy(exitDate = t0 + 5000, baseCurrency = "USDT"),
+        makeTrade("m4", net = -90.0, risk = 1.0, balAfter = null, time = t0 + 6000).copy(exitDate = t0 + 7000, baseCurrency = "USDT"),
+      )
+    val multiReport = analyticsEngine.computeReport(multiPeak, "کل", 1.0)
+    assertEquals(90.0, multiReport.cumulativePnlDrawdownAmount ?: 0.0, 1e-6)
+    assertEquals(50.0, multiReport.totalNetPnl, 1e-6)
   }
 
   private fun makeTrade(

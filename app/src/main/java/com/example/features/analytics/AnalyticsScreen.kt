@@ -25,13 +25,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.example.core.di.AppContainer
 import com.example.core.designsystem.TradePauseTheme
+import com.example.core.di.AppContainer
 import com.example.core.localization.NumeralStyle
 import com.example.core.localization.PersianUtils
 import com.example.domain.engines.AnalyticsPeriod
+import com.example.domain.engines.DrawdownDataStatus
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MetricTile
 import com.example.ui.components.SimpleBarComparisonChart
@@ -48,6 +51,7 @@ fun AnalyticsScreen(
 ) {
   val prefs by container.repository.prefsRepo.preferencesFlow.collectAsState(initial = null)
   val trades by container.repository.tradesFlow.collectAsState(initial = emptyList())
+  val dailySnapshots by container.repository.dailyEquitySnapshotsFlow.collectAsState(initial = emptyList())
   val numeralStyle = prefs?.numeralStyle ?: NumeralStyle.PERSIAN
   val currency = prefs?.baseCurrency ?: "USDT"
   val defaultRiskPct = prefs?.defaultRiskPercent ?: 1.0
@@ -65,12 +69,19 @@ fun AnalyticsScreen(
     }
 
   val report =
-    remember(filteredTrades, selectedPeriod, customDaysWindow, defaultRiskPct) {
+    remember(filteredTrades, selectedPeriod, customDaysWindow, defaultRiskPct, dailySnapshots) {
       val label =
         if (selectedPeriod == AnalyticsPeriod.CUSTOM) "$customDaysWindow روز اخیر"
         else selectedPeriod.labelFa
-      container.analyticsEngine.computeReport(filteredTrades, label, defaultRiskPct)
+      container.analyticsEngine.computeReport(
+        trades = filteredTrades,
+        periodLabel = label,
+        defaultRiskLimitPct = defaultRiskPct,
+        dailySnapshots = dailySnapshots,
+      )
     }
+
+  val ddCurrency = report.drawdownCurrency ?: currency
 
   val whatIfReport =
     remember(filteredTrades, selectedWhatIf, defaultRiskPct, maxDailyTrades) {
@@ -124,6 +135,10 @@ fun AnalyticsScreen(
         return@Column
       }
 
+      val hasMixedCurrency =
+        report.drawdownDataStatus == DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY &&
+          report.drawdownCurrency == null
+
       // 12.1 Statistical Metrics
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         MetricTile(
@@ -141,8 +156,15 @@ fun AnalyticsScreen(
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         MetricTile(
           label = "برآیند کل واقعی",
-          value = PersianUtils.formatMoney(report.totalNetPnl, currency, 2, numeralStyle, signed = true),
-          accentColor = if (report.totalNetPnl >= 0) TradePauseTheme.colors.success else TradePauseTheme.colors.danger,
+          value =
+            if (hasMixedCurrency) "ارزهای ترکیبی"
+            else PersianUtils.formatMoney(report.totalNetPnl, ddCurrency, 2, numeralStyle, signed = true),
+          accentColor =
+            when {
+              hasMixedCurrency -> TradePauseTheme.colors.warning
+              report.totalNetPnl >= 0 -> TradePauseTheme.colors.success
+              else -> TradePauseTheme.colors.danger
+            },
           modifier = Modifier.weight(1f),
         )
         MetricTile(
@@ -160,8 +182,8 @@ fun AnalyticsScreen(
           modifier = Modifier.weight(1f),
         )
         MetricTile(
-          label = "حداکثر افت مشاهده‌شده",
-          value = report.maxObservedDrawdown?.let { PersianUtils.formatNumber(it, 1, numeralStyle) } ?: "—",
+          label = "میانگین ریسک هر معامله",
+          value = report.averageRiskPercent?.let { PersianUtils.formatPercent(it, 1, numeralStyle) } ?: "—",
           accentColor = TradePauseTheme.colors.warning,
           modifier = Modifier.weight(1f),
         )
@@ -170,7 +192,8 @@ fun AnalyticsScreen(
         MetricTile(
           label = "میانگین سود / زیان",
           value =
-            "${report.averageProfit?.let { PersianUtils.formatNumber(it, 1, numeralStyle) } ?: "—"} / ${
+            if (hasMixedCurrency) "—"
+            else "${report.averageProfit?.let { PersianUtils.formatNumber(it, 1, numeralStyle) } ?: "—"} / ${
               report.averageLoss?.let { PersianUtils.formatNumber(it, 1, numeralStyle) } ?: "—"
             }",
           modifier = Modifier.weight(1f),
@@ -185,8 +208,97 @@ fun AnalyticsScreen(
         )
       }
 
+      // Dedicated Drawdown & Equity Curve Analysis Card
+      TradePauseCard(
+        borderColor =
+          when (report.drawdownDataStatus) {
+            DrawdownDataStatus.COMPLETE_EQUITY_CURVE -> MaterialTheme.colorScheme.primary
+            DrawdownDataStatus.INCOMPLETE_EQUITY_DATA,
+            DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY -> TradePauseTheme.colors.warning
+            else -> TradePauseTheme.colors.divider
+          },
+        modifier = Modifier.testTag("analytics_drawdown_card"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("تحلیل افت سرمایه و افت سود/زیان", style = MaterialTheme.typography.titleMedium)
+          StatusBadge(
+            text = report.drawdownDataStatus.labelFa,
+            color =
+              when (report.drawdownDataStatus) {
+                DrawdownDataStatus.COMPLETE_EQUITY_CURVE -> TradePauseTheme.colors.success
+                DrawdownDataStatus.INCOMPLETE_EQUITY_DATA,
+                DrawdownDataStatus.INCONSISTENT_EQUITY_OR_CURRENCY -> TradePauseTheme.colors.warning
+                else -> TradePauseTheme.colors.disabled
+              },
+          )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 1. Maximum Equity Drawdown (Amount + Percent separated)
+        Text("حداکثر افت سرمایه (Maximum Equity Drawdown)", style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          MetricTile(
+            label = "مبلغ افت سرمایه ($ddCurrency)",
+            value =
+              report.maxDrawdownAmount?.let {
+                PersianUtils.formatMoney(it, ddCurrency, 2, numeralStyle)
+              } ?: "—",
+            subtitle =
+              if (report.maxDrawdownAmount == null) "داده کامل سرمایه موجود نیست"
+              else report.initialEquityUsed?.let {
+                "از سرمایه اولیه ${PersianUtils.formatMoney(it, ddCurrency, 0, numeralStyle)}"
+              },
+            accentColor =
+              if (report.maxDrawdownAmount != null) TradePauseTheme.colors.danger
+              else TradePauseTheme.colors.disabled,
+            modifier = Modifier.weight(1f).testTag("analytics_max_equity_dd_amount"),
+          )
+          MetricTile(
+            label = "درصد افت سرمایه (٪)",
+            value =
+              report.maxDrawdownPercent?.let {
+                PersianUtils.formatPercent(it, 2, numeralStyle)
+              } ?: "—",
+            subtitle =
+              if (report.maxDrawdownPercent == null) "درصد ساختگی محاسبه نمی‌شود"
+              else "نسبت به قله منحنی سرمایه",
+            accentColor =
+              if (report.maxDrawdownPercent != null) TradePauseTheme.colors.danger
+              else TradePauseTheme.colors.disabled,
+            modifier = Modifier.weight(1f).testTag("analytics_max_equity_dd_percent"),
+          )
+        }
+
+        // 2. Maximum Cumulative P&L Decline (shown ONLY when valid cumulative P&L data exists)
+        report.cumulativePnlDrawdownAmount?.let { cumDecline ->
+          Spacer(modifier = Modifier.height(10.dp))
+          MetricTile(
+            label = "حداکثر افت تجمعی سود و زیان ($ddCurrency)",
+            value = PersianUtils.formatMoney(cumDecline, ddCurrency, 2, numeralStyle),
+            subtitle = "افت مطلق از قله سود/زیان تحقق‌یافته (مستقل از درصد سرمایه حساب)",
+            accentColor = TradePauseTheme.colors.warning,
+            modifier = Modifier.fillMaxWidth().testTag("analytics_cumulative_pnl_dd_amount"),
+          )
+        }
+
+        if (report.drawdownStatusMessage.isNotBlank()) {
+          Spacer(modifier = Modifier.height(8.dp))
+          Text(
+            text = report.drawdownStatusMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = TradePauseTheme.colors.secondaryText,
+            modifier = Modifier.testTag("analytics_drawdown_explanation"),
+          )
+        }
+      }
+
       // Cumulative P&L Chart
-      if (report.cumulativePnlSeries.isNotEmpty()) {
+      if (report.cumulativePnlSeries.isNotEmpty() && !hasMixedCurrency) {
         TradePauseCard {
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("روند تجمعی سود و زیان واقعی", style = MaterialTheme.typography.titleMedium)
@@ -198,7 +310,7 @@ fun AnalyticsScreen(
       }
 
       // Emotional State Chart
-      if (report.emotionalPerformanceBars.isNotEmpty()) {
+      if (report.emotionalPerformanceBars.isNotEmpty() && !hasMixedCurrency) {
         TradePauseCard {
           Text("میانگین نتیجه بر اساس وضعیت احساسی", style = MaterialTheme.typography.titleMedium)
           Spacer(modifier = Modifier.height(10.dp))
@@ -247,8 +359,8 @@ fun AnalyticsScreen(
         Text(whatIfReport.explanation, style = MaterialTheme.typography.bodySmall, color = TradePauseTheme.colors.secondaryText)
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          "واقعی: ${PersianUtils.formatMoney(whatIfReport.actualNetPnl, currency, 2, numeralStyle, signed = true)}  |  شبیه‌سازی فرضی: ${
-            PersianUtils.formatMoney(whatIfReport.hypotheticalNetPnl, currency, 2, numeralStyle, signed = true)
+          "واقعی: ${PersianUtils.formatMoney(whatIfReport.actualNetPnl, ddCurrency, 2, numeralStyle, signed = true)}  |  شبیه‌سازی فرضی: ${
+            PersianUtils.formatMoney(whatIfReport.hypotheticalNetPnl, ddCurrency, 2, numeralStyle, signed = true)
           }",
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.primary,

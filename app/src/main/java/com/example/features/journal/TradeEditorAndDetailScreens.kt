@@ -106,6 +106,7 @@ fun TradeEditorScreen(
   var ruleAdherence by remember { mutableStateOf(true) }
   var violatedRules by remember { mutableStateOf("") }
   var stopLossStatus by remember { mutableStateOf(StopLossStatus.UNKNOWN) }
+  var tradeCurrency by remember(prefs?.baseCurrency) { mutableStateOf(prefs?.baseCurrency ?: "USDT") }
 
   LaunchedEffect(tradeId, planId) {
     if (!tradeId.isNullOrBlank()) {
@@ -139,6 +140,9 @@ fun TradeEditorScreen(
           runCatching { StopLossStatus.valueOf(t.stopLossStatus) }.getOrDefault(StopLossStatus.UNKNOWN)
         stopLossStatus =
           if ((t.stopLoss ?: 0.0) > 0.0) StopLossStatus.STOP_LOSS_DEFINED else parsedSlStatus
+        if (t.baseCurrency.isNotBlank()) {
+          tradeCurrency = t.baseCurrency
+        }
       }
       loadedPlan = container.database.tradeDao().getPlanForTradeOnce(tradeId)
     } else if (!planId.isNullOrBlank()) {
@@ -190,6 +194,7 @@ fun TradeEditorScreen(
                 emotionalState = emotionalState,
                 entryRationale = entryRationale,
                 stopLossStatus = stopLossStatus.name,
+                baseCurrency = tradeCurrency,
                 isDraft = true,
                 createdAt = now,
                 updatedAt = now,
@@ -244,6 +249,7 @@ fun TradeEditorScreen(
           lessons = lessons.trim(),
           ruleAdherence = ruleAdherence,
           violatedRulesSummary = if (ruleAdherence) "" else violatedRules.trim(),
+          baseCurrency = tradeCurrency,
           isDraft = asDraft,
           createdAt = existingTrade?.createdAt ?: now,
           updatedAt = now,
@@ -570,7 +576,7 @@ fun TradeDetailScreen(
 
   val numeralStyle = prefs?.numeralStyle ?: NumeralStyle.PERSIAN
   val calendarPref = prefs?.calendarPreference ?: CalendarPreference.SHAMSI
-  val currency = prefs?.baseCurrency ?: "USDT"
+  val currency = trade?.baseCurrency?.ifBlank { null } ?: prefs?.baseCurrency ?: "USDT"
   var showDeleteDialog by remember { mutableStateOf(false) }
 
   Scaffold(

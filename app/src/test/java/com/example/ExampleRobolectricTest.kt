@@ -249,7 +249,11 @@ class ExampleRobolectricTest {
 
     val migratedDb =
       Room.databaseBuilder(context, TradePauseDatabase::class.java, dbName)
-        .addMigrations(TradePauseDatabase.MIGRATION_1_2, TradePauseDatabase.MIGRATION_2_3)
+        .addMigrations(
+          TradePauseDatabase.MIGRATION_1_2,
+          TradePauseDatabase.MIGRATION_2_3,
+          TradePauseDatabase.MIGRATION_3_4,
+        )
         .allowMainThreadQueries()
         .build()
     migratedDb.dailyEquityDao().upsertSnapshot(
@@ -316,13 +320,19 @@ class ExampleRobolectricTest {
 
     val migratedDb =
       Room.databaseBuilder(context, TradePauseDatabase::class.java, dbName)
-        .addMigrations(TradePauseDatabase.MIGRATION_1_2, TradePauseDatabase.MIGRATION_2_3)
+        .addMigrations(
+          TradePauseDatabase.MIGRATION_1_2,
+          TradePauseDatabase.MIGRATION_2_3,
+          TradePauseDatabase.MIGRATION_3_4,
+        )
         .allowMainThreadQueries()
         .build()
     val withSl = migratedDb.tradeDao().getTradeById("t_with_sl")
     val nullSl = migratedDb.tradeDao().getTradeById("t_null_sl")
     assertEquals(com.example.data.entities.StopLossStatus.STOP_LOSS_DEFINED.name, withSl?.stopLossStatus)
     assertEquals(com.example.data.entities.StopLossStatus.UNKNOWN.name, nullSl?.stopLossStatus)
+    assertEquals("", withSl?.baseCurrency)
+    assertEquals("", nullSl?.baseCurrency)
     migratedDb.close()
     context.deleteDatabase(dbName)
   }
