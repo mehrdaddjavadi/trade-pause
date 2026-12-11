@@ -100,6 +100,7 @@ fun KnowledgeScreen(
   var showBookmarksOnly by remember { mutableStateOf(false) }
 
   val allConcepts = remember { container.contentRepository.getConcepts() }
+  val allScenarios = remember { container.contentRepository.getActiveScenarios() }
   val completedConceptIds =
     remember(progressList) {
       progressList.filter { it.contentType == "CONCEPT" && it.completed }.map { it.contentId }.toSet()
@@ -174,20 +175,24 @@ fun KnowledgeScreen(
                     Text("آزمایشگاه تصمیم‌گیری (Decision Lab)", style = MaterialTheme.typography.titleMedium)
                     Text(
                       "${PersianUtils.formatInt(completedScenariosCount, numeralStyle)} از ${
-                        PersianUtils.formatInt(100, numeralStyle)
+                        PersianUtils.formatInt(allScenarios.size, numeralStyle)
                       } سناریو تکمیل شده • ${PersianUtils.formatInt(completedConceptIds.size, numeralStyle)} از ${
-                        PersianUtils.formatInt(50, numeralStyle)
+                        PersianUtils.formatInt(allConcepts.size, numeralStyle)
                       } مفهوم",
                       style = MaterialTheme.typography.bodySmall,
                       color = TradePauseTheme.colors.secondaryText,
                     )
                   }
-                  StatusBadge(text = "۱۰۰ سناریو", color = TradePauseTheme.colors.cognitivePurple)
+                  StatusBadge(
+                    text = "${PersianUtils.formatInt(allScenarios.size, numeralStyle)} سناریو",
+                    color = TradePauseTheme.colors.cognitivePurple,
+                  )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 LinearProgressIndicator(
                   progress = {
-                    (completedConceptIds.size + completedScenariosCount).toFloat() / 150f
+                    val total = (allConcepts.size + allScenarios.size).coerceAtLeast(1).toFloat()
+                    (completedConceptIds.size + completedScenariosCount).toFloat() / total
                   },
                   modifier = Modifier.fillMaxWidth().height(6.dp),
                 )

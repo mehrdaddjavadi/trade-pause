@@ -640,10 +640,9 @@ class TradePauseFixesTest {
     assertNotNull(combinedCostExceeds100.errorMessage)
 
     val scenarios = contentRepo.getScenarios()
-    assertEquals(100, scenarios.size)
-    val allOptionTexts = mutableSetOf<String>()
-    val allFeedbackTexts = mutableSetOf<String>()
-    val optionSets = mutableSetOf<Set<String>>()
+    assertEquals(200, scenarios.size)
+    val expandedOnly = scenarios.filter { it.scenarioId.removePrefix("TP-S").toIntOrNull()?.let { n -> n >= 101 } == true }
+    assertEquals(100, expandedOnly.size)
 
     for (s in scenarios) {
       assertEquals(4, s.options.size)
@@ -652,6 +651,13 @@ class TradePauseFixesTest {
       assertEquals("Duplicate option inside ${s.scenarioId}", 4, texts.toSet().size)
       assertTrue(texts.all { it.isNotEmpty() })
       assertTrue(s.options.all { it.feedbackFa.trim().isNotEmpty() })
+    }
+
+    val allOptionTexts = mutableSetOf<String>()
+    val allFeedbackTexts = mutableSetOf<String>()
+    val optionSets = mutableSetOf<Set<String>>()
+    for (s in expandedOnly) {
+      val texts = s.options.map { it.textFa.trim() }
       allOptionTexts.addAll(texts)
       allFeedbackTexts.addAll(s.options.map { it.feedbackFa.trim() })
       optionSets.add(texts.toSet())

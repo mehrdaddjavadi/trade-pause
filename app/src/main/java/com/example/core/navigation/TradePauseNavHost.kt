@@ -217,6 +217,7 @@ fun TradePauseAppRoot(
             MindsetScreen(
               container = container,
               onStartOrResumeQuiz = { assId -> navController.navigate(Routes.quizRunner(assId)) },
+              onOpenDecisionLab = { cid -> navController.navigate(Routes.decisionLab(cid)) },
               onOpenConcept = { cid -> navController.navigate(Routes.conceptDetail(cid)) },
               onOpenSettings = { navController.navigate(Routes.SETTINGS) },
             )

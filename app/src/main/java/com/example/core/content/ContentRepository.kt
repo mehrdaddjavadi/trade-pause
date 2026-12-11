@@ -31,6 +31,15 @@ data class ContentValidationReport(
   val manifestMatches: Boolean = false,
   val duplicateIds: List<String> = emptyList(),
   val orphanReferences: List<String> = emptyList(),
+  val originalAssetScenarioCount: Int = 0,
+  val additionalAssetScenarioCount: Int = 0,
+  val combinedScenarioCount: Int = 0,
+  val activeScenarioCount: Int = 0,
+  val behavioralQuestionCount: Int = 0,
+  val totalActiveAssessmentCount: Int = 0,
+  val duplicateScenarioIdsCount: Int = 0,
+  val invalidConceptReferencesCount: Int = 0,
+  val invalidSourceReferencesCount: Int = 0,
 )
 
 class ContentRepository(private val context: Context) {
@@ -76,6 +85,9 @@ class ContentRepository(private val context: Context) {
       val scenariosPack =
         readAssetJson("content/scenarios.json", ScenariosPack::class.java, warnings)
           ?: ScenariosPack("unavailable", emptyList())
+      val expandedScenariosPack =
+        readAssetJson("content/scenarios_expanded_v2.json", ScenariosPack::class.java, warnings)
+          ?: ScenariosPack("unavailable", emptyList())
       val sourcesPack =
         readAssetJson("content/sources.json", SourcesPack::class.java, warnings)
           ?: SourcesPack("unavailable", emptyList())
@@ -117,9 +129,19 @@ class ContentRepository(private val context: Context) {
           duplicateIds = duplicateIds,
         )
 
+      val duplicateScenarioIdsCounter = intArrayOf(0)
+      val combinedScenarios =
+        mergeScenarios(
+          baseScenarios = scenariosPack.scenarios,
+          additionalScenarios = expandedScenariosPack.scenarios,
+          warnings = warnings,
+          duplicateIds = duplicateIds,
+          duplicateCounter = duplicateScenarioIdsCounter,
+        )
+
       cachedConcepts = conceptsPack.concepts
       cachedQuestions = questionsPack.questions
-      cachedScenarios = scenariosPack.scenarios
+      cachedScenarios = combinedScenarios
       cachedBaseSources = sourcesPack.references
       cachedAdditionalSources = sourcesAdditionsPack.references
       cachedMergedSources = mergedSources
@@ -132,11 +154,13 @@ class ContentRepository(private val context: Context) {
       cachedRiskGuides = riskGuidesPack.riskGuides
       cachedManifest = manifest
 
+      val invalidConceptRefsCounter = intArrayOf(0)
+      val invalidSourceRefsCounter = intArrayOf(0)
       val manifestMatches =
         validateAllContent(
           concepts = conceptsPack.concepts,
           questions = questionsPack.questions,
-          scenarios = scenariosPack.scenarios,
+          scenarios = combinedScenarios,
           mergedSources = mergedSources,
           lessons = lessonsPack.lessons,
           glossary = glossaryPack.glossary,
@@ -149,15 +173,19 @@ class ContentRepository(private val context: Context) {
           warnings = warnings,
           duplicateIds = duplicateIds,
           orphanRefs = orphanRefs,
+          invalidScenarioConceptCounter = invalidConceptRefsCounter,
+          invalidScenarioSourceCounter = invalidSourceRefsCounter,
         )
 
+      val questionCount = questionsPack.questions.size
+      val combinedScenarioCount = combinedScenarios.size
       cachedReport =
         ContentValidationReport(
           isValid = warnings.isEmpty() && duplicateIds.isEmpty() && orphanRefs.isEmpty() && manifestMatches,
           contentVersion = scoringRulesPack.contentVersion,
           conceptCount = conceptsPack.concepts.size,
-          questionCount = questionsPack.questions.size,
-          scenarioCount = scenariosPack.scenarios.size,
+          questionCount = questionCount,
+          scenarioCount = combinedScenarioCount,
           sourceCount = mergedSources.size,
           warnings = warnings.toList(),
           baseSourceCount = sourcesPack.references.size,
@@ -171,6 +199,15 @@ class ContentRepository(private val context: Context) {
           manifestMatches = manifestMatches,
           duplicateIds = duplicateIds.toList(),
           orphanReferences = orphanRefs.toList(),
+          originalAssetScenarioCount = scenariosPack.scenarios.size,
+          additionalAssetScenarioCount = expandedScenariosPack.scenarios.size,
+          combinedScenarioCount = combinedScenarioCount,
+          activeScenarioCount = combinedScenarioCount,
+          behavioralQuestionCount = questionCount,
+          totalActiveAssessmentCount = questionCount + combinedScenarioCount,
+          duplicateScenarioIdsCount = duplicateScenarioIdsCounter[0],
+          invalidConceptReferencesCount = invalidConceptRefsCounter[0],
+          invalidSourceReferencesCount = invalidSourceRefsCounter[0],
         )
     }
   }
@@ -206,6 +243,8 @@ class ContentRepository(private val context: Context) {
     warnings: MutableList<String>,
     duplicateIds: MutableList<String>,
     orphanRefs: MutableList<String>,
+    invalidScenarioConceptCounter: IntArray = intArrayOf(0),
+    invalidScenarioSourceCounter: IntArray = intArrayOf(0),
   ): Boolean {
     fun checkUnique(file: String, ids: List<String>, existingPool: Set<String> = emptySet()) {
       val seen = mutableSetOf<String>()
@@ -231,7 +270,6 @@ class ContentRepository(private val context: Context) {
 
     checkUnique("concepts.json", concepts.map { it.conceptId })
     checkUnique("questions.json", questions.map { it.questionId })
-    checkUnique("scenarios.json", scenarios.map { it.scenarioId })
     checkUnique("lessons.json", lessons.map { it.lessonId }, existingPool)
     checkUnique("glossary.json", glossary.map { it.termId }, existingPool)
     checkUnique("checklists.json", checklists.map { it.checklistId }, existingPool)
@@ -244,6 +282,7 @@ class ContentRepository(private val context: Context) {
 
     val orphanQuestions = questions.count { it.conceptId !in conceptIdSet }
     val orphanScenarios = scenarios.count { it.conceptId !in conceptIdSet }
+    invalidScenarioConceptCounter[0] = orphanScenarios
     if (orphanQuestions > 0) {
       val msg = "$orphanQuestions سؤال بدون مفهوم مرجع یافت شد."
       orphanRefs.add(msg)
@@ -253,6 +292,30 @@ class ContentRepository(private val context: Context) {
       val msg = "$orphanScenarios سناریو بدون مفهوم مرجع یافت شد."
       orphanRefs.add(msg)
       warnings.add(msg)
+    }
+
+    scenarios.forEach { sc ->
+      val invalidSources = sc.sourceIds.filter { it !in sourceIdSet }
+      if (invalidSources.isNotEmpty()) {
+        invalidScenarioSourceCounter[0] += invalidSources.size
+        invalidSources.forEach { bad ->
+          val msg = "scenarios[${sc.scenarioId}]: شناسه منبع نامعتبر ($bad)"
+          orphanRefs.add(msg)
+          warnings.add(msg)
+        }
+      }
+      if (sc.titleFa.isBlank() || sc.scenarioFa.isBlank() || sc.promptFa.isBlank() ||
+        sc.explanationFa.isBlank() || sc.learningActionFa.isBlank() || sc.reflectionQuestionFa.isBlank() ||
+        sc.disclaimerFa.isBlank()
+      ) {
+        warnings.add("scenarios[${sc.scenarioId}]: فیلد متنی فارسی ضروری سناریو خالی است.")
+      }
+      if (sc.options.size != 4 || sc.options.any { it.textFa.isBlank() || it.feedbackFa.isBlank() || it.optionId.isBlank() }) {
+        warnings.add("scenarios[${sc.scenarioId}]: گزینه‌های سناریو ناقص هستند.")
+      }
+      if (sc.options.none { it.optionId == sc.processPreferredOption }) {
+        warnings.add("scenarios[${sc.scenarioId}]: گزینه فرایندمحور ترجیحی نامعتبر است (${sc.processPreferredOption}).")
+      }
     }
 
     fun checkRefs(
@@ -453,6 +516,8 @@ class ContentRepository(private val context: Context) {
     return cachedConcepts.orEmpty()
   }
 
+  fun getAllConcepts(): List<ConceptItem> = getConcepts()
+
   fun getConceptById(conceptId: String): ConceptItem? =
     getConcepts().firstOrNull { it.conceptId == conceptId }
 
@@ -472,11 +537,40 @@ class ContentRepository(private val context: Context) {
     return cachedScenarios.orEmpty()
   }
 
+  fun getActiveScenarios(): List<ScenarioItem> = getScenarios()
+
   fun getScenarioById(scenarioId: String): ScenarioItem? =
     getScenarios().firstOrNull { it.scenarioId == scenarioId }
 
   fun getScenariosForConcept(conceptId: String): List<ScenarioItem> =
     getScenarios().filter { it.conceptId == conceptId }
+
+  fun getScenarioDifficulties(): List<String> =
+    getScenarios().map { it.difficulty.trim() }.filter { it.isNotEmpty() }.distinct()
+
+  fun getScenarioMarketContexts(): List<String> =
+    getScenarios().map { it.marketContext.trim() }.filter { it.isNotEmpty() }.distinct()
+
+  fun getRandomScenarios(
+    count: Int,
+    conceptId: String? = null,
+    difficulty: String? = null,
+    marketContext: String? = null,
+    seed: Long? = null,
+  ): List<ScenarioItem> =
+    com.example.domain.engines.ScenarioSelectionEngine()
+      .selectBalancedScenarios(
+        allScenarios = getActiveScenarios(),
+        requestedCount = count,
+        criteria =
+          com.example.domain.engines.ScenarioFilterCriteria(
+            conceptId = conceptId,
+            difficulty = difficulty,
+            marketContext = marketContext,
+          ),
+        seed = seed,
+      )
+      .selectedScenarios
 
   fun getBaseSources(): List<SourceReference> {
     ensureLoaded()
@@ -677,6 +771,42 @@ class ContentRepository(private val context: Context) {
   }
 
   companion object {
+    fun mergeScenarios(
+      baseScenarios: List<ScenarioItem>,
+      additionalScenarios: List<ScenarioItem>,
+      warnings: MutableList<String> = mutableListOf(),
+      duplicateIds: MutableList<String> = mutableListOf(),
+      duplicateCounter: IntArray = intArrayOf(0),
+    ): List<ScenarioItem> {
+      val merged = mutableListOf<ScenarioItem>()
+      val seen = mutableSetOf<String>()
+      baseScenarios.forEach { sc ->
+        if (sc.scenarioId.isBlank()) {
+          warnings.add("scenarios.json: شناسه سناریو خالی است.")
+        } else if (seen.add(sc.scenarioId)) {
+          merged.add(sc)
+        } else {
+          duplicateCounter[0]++
+          val msg = "scenarios.json: شناسه سناریو تکراری (${sc.scenarioId}) رد شد."
+          duplicateIds.add(msg)
+          warnings.add(msg)
+        }
+      }
+      additionalScenarios.forEach { sc ->
+        if (sc.scenarioId.isBlank()) {
+          warnings.add("scenarios_expanded_v2.json: شناسه سناریو خالی است.")
+        } else if (seen.add(sc.scenarioId)) {
+          merged.add(sc)
+        } else {
+          duplicateCounter[0]++
+          val msg = "scenarios_expanded_v2.json: شناسه سناریو تکراری (${sc.scenarioId}) با سناریوهای موجود تداخل دارد و جایگزین نشد."
+          duplicateIds.add(msg)
+          warnings.add(msg)
+        }
+      }
+      return merged
+    }
+
     fun mergeSources(
       baseSources: List<SourceReference>,
       additions: List<SourceReference>,

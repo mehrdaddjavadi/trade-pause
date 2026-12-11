@@ -31,6 +31,7 @@ import com.example.data.entities.TradePlanEntity
 import com.example.data.entities.TradingRuleEntity
 import com.example.domain.engines.BackupManager
 import com.example.domain.engines.BackupPayload
+import com.example.domain.engines.DecisionLabSessionState
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -476,6 +477,20 @@ class TradePauseRepository(
     )
     prefsRepo.setLastViewedScenario(scenarioId)
     logActivity("LEARNING_COMPLETED", scenarioId, "تکمیل سناریوی آزمایشگاه تصمیم")
+  }
+
+  private val decisionLabSessionAdapter by lazy {
+    checklistAnswerMoshi.adapter(DecisionLabSessionState::class.java)
+  }
+
+  suspend fun saveDecisionLabSession(session: DecisionLabSessionState?) {
+    val json = session?.let { decisionLabSessionAdapter.toJson(it) }
+    prefsRepo.setActiveDecisionLabSessionJson(json)
+  }
+
+  fun parseDecisionLabSession(json: String?): DecisionLabSessionState? {
+    if (json.isNullOrBlank()) return null
+    return runCatching { decisionLabSessionAdapter.fromJson(json) }.getOrNull()
   }
 
   suspend fun toggleBookmark(contentId: String, contentType: String) {

@@ -44,6 +44,7 @@ data class AppPreferencesState(
   val lastViewedConceptId: String? = null,
   val lastViewedScenarioId: String? = null,
   val supportEmail: String = "",
+  val activeDecisionLabSessionJson: String? = null,
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -73,6 +74,7 @@ class UserPreferencesRepository(private val context: Context) {
     val LAST_VIEWED_CONCEPT = stringPreferencesKey("last_viewed_concept")
     val LAST_VIEWED_SCENARIO = stringPreferencesKey("last_viewed_scenario")
     val SUPPORT_EMAIL = stringPreferencesKey("support_email")
+    val ACTIVE_DECISION_LAB_SESSION = stringPreferencesKey("active_decision_lab_session")
   }
 
   val preferencesFlow: Flow<AppPreferencesState> =
@@ -108,6 +110,7 @@ class UserPreferencesRepository(private val context: Context) {
         lastViewedConceptId = prefs[Keys.LAST_VIEWED_CONCEPT],
         lastViewedScenarioId = prefs[Keys.LAST_VIEWED_SCENARIO],
         supportEmail = prefs[Keys.SUPPORT_EMAIL] ?: "",
+        activeDecisionLabSessionJson = prefs[Keys.ACTIVE_DECISION_LAB_SESSION],
       )
     }
 
@@ -220,6 +223,16 @@ class UserPreferencesRepository(private val context: Context) {
 
   suspend fun setLastViewedScenario(scenarioId: String) {
     context.tradePauseDataStore.edit { it[Keys.LAST_VIEWED_SCENARIO] = scenarioId }
+  }
+
+  suspend fun setActiveDecisionLabSessionJson(sessionJson: String?) {
+    context.tradePauseDataStore.edit { prefs ->
+      if (sessionJson.isNullOrBlank()) {
+        prefs.remove(Keys.ACTIVE_DECISION_LAB_SESSION)
+      } else {
+        prefs[Keys.ACTIVE_DECISION_LAB_SESSION] = sessionJson
+      }
+    }
   }
 
   suspend fun restoreFromState(state: AppPreferencesState) {

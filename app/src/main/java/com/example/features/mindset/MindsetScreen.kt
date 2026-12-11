@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,6 +27,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -42,8 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.example.core.di.AppContainer
 import com.example.core.designsystem.TradePauseTheme
+import com.example.core.di.AppContainer
 import com.example.core.localization.CalendarPreference
 import com.example.core.localization.NumeralStyle
 import com.example.core.localization.PersianUtils
@@ -64,6 +67,7 @@ import java.util.UUID
 fun MindsetScreen(
   container: AppContainer,
   onStartOrResumeQuiz: (String) -> Unit,
+  onOpenDecisionLab: (String?) -> Unit = {},
   onOpenConcept: (String) -> Unit,
   onOpenSettings: () -> Unit,
 ) {
@@ -73,17 +77,38 @@ fun MindsetScreen(
   val allAnswers by container.repository.allAnswersFlow.collectAsState(initial = emptyList())
   val allIndicators by container.repository.allIndicatorsFlow.collectAsState(initial = emptyList())
   val trades by container.repository.tradesFlow.collectAsState(initial = emptyList())
+  val learningProgress by container.repository.learningProgressFlow.collectAsState(initial = emptyList())
 
   val numeralStyle = prefs?.numeralStyle ?: NumeralStyle.PERSIAN
   val calendarPref = prefs?.calendarPreference ?: CalendarPreference.SHAMSI
   val scope = rememberCoroutineScope()
 
-  var selectedSubTab by remember { mutableIntStateOf(0) } // 0: آزمون و اسکنر, 1: پروفایل ۸بعدی, 2: تاریخچه
+  var selectedSubTab by remember { mutableIntStateOf(0) } // 0: مرکز ارزیابی, 1: پروفایل رفتار معاملاتی, 2: تاریخچه و عملکرد
   var selectedTopicConceptId by remember { mutableStateOf("TP-C018") }
   var topicMenuExpanded by remember { mutableStateOf(false) }
 
   val allConcepts = remember { container.contentRepository.getConcepts() }
+  val allQuestions = remember { container.contentRepository.getQuestions() }
+  val allScenarios = remember { container.contentRepository.getActiveScenarios() }
+  val totalActiveItems = allQuestions.size + allScenarios.size
+
   val defaultRiskPct = prefs?.defaultRiskPercent ?: 1.0
+  val behavioralSummary =
+    remember(assessments, allAnswers, trades, defaultRiskPct) {
+      container.scoringEngine.computeDisciplineScore(
+        assessments = assessments,
+        answers = allAnswers,
+        trades = trades,
+        defaultRiskLimitPct = defaultRiskPct,
+      )
+    }
+  val situationalPerformance =
+    remember(allScenarios, learningProgress) {
+      container.scenarioSelectionEngine.computeSituationalJudgmentPerformance(
+        allScenarios = allScenarios,
+        progressHistory = learningProgress,
+      )
+    }
   val dimensions =
     remember(allAnswers, trades, defaultRiskPct) {
       container.scoringEngine.computeDimensionProfiles(
@@ -141,29 +166,158 @@ fun MindsetScreen(
   Scaffold(
     topBar = {
       TradePauseTopBar(
-        title = "ذهنیت و هوش رفتاری",
-        subtitle = "خودارزیابی ساختارمند (غیربالینی)",
+        title = "مرکز ارزیابی معامله‌گر",
+        subtitle = "دو روش مکمل برای شناخت رفتار و ارزیابی فرایند تصمیم‌گیری",
         onSettingsClick = onOpenSettings,
       )
     }
   ) { padding ->
     LazyColumn(
-      modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+      modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp).testTag("assessment_center_list"),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       item {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          FilterChip(selected = selectedSubTab == 0, onClick = { selectedSubTab = 0 }, label = { Text("اسکنر و آزمون تطبیقی") })
-          FilterChip(selected = selectedSubTab == 1, onClick = { selectedSubTab = 1 }, label = { Text("پروفایل ۸ بُعدی") })
-          FilterChip(selected = selectedSubTab == 2, onClick = { selectedSubTab = 2 }, label = { Text("تاریخچه و مقایسه") })
+          FilterChip(
+            selected = selectedSubTab == 0,
+            onClick = { selectedSubTab = 0 },
+            label = { Text("مرکز ارزیابی") },
+            modifier = Modifier.testTag("mindset_tab_center"),
+          )
+          FilterChip(
+            selected = selectedSubTab == 1,
+            onClick = { selectedSubTab = 1 },
+            label = { Text("پروفایل رفتار معاملاتی") },
+            modifier = Modifier.testTag("mindset_tab_profile"),
+          )
+          FilterChip(
+            selected = selectedSubTab == 2,
+            onClick = { selectedSubTab = 2 },
+            label = { Text("تاریخچه و عملکرد") },
+            modifier = Modifier.testTag("mindset_tab_history"),
+          )
         }
       }
 
       if (selectedSubTab == 0) {
+        // Unified Active Inventory Summary Banner
+        item {
+          TradePauseCard(
+            borderColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.testTag("assessment_center_inventory_card"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "${PersianUtils.formatInt(totalActiveItems, numeralStyle)} مورد فعال ارزیابی",
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  text = "یک بانک یکپارچه، دو روش مکمل سنجش",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = TradePauseTheme.colors.secondaryText,
+                )
+              }
+              StatusBadge(
+                text = "غیربالینی • ۱۰۰٪ آفلاین",
+                color = TradePauseTheme.colors.info,
+              )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              StatusBadge(
+                text = "${PersianUtils.formatInt(allQuestions.size, numeralStyle)} سؤال خودارزیابی رفتاری",
+                color = MaterialTheme.colorScheme.primary,
+              )
+              StatusBadge(
+                text = "${PersianUtils.formatInt(allScenarios.size, numeralStyle)} سناریوی تصمیم‌گیری",
+                color = TradePauseTheme.colors.cognitivePurple,
+              )
+            }
+          }
+        }
+
+        // Scientifically Separated Two Performance Cards
+        item {
+          TradePauseCard(modifier = Modifier.testTag("assessment_center_separation_card")) {
+            Text(
+              "تفکیک علمی دو سنجش (بدون ادغام امتیاز)",
+              style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              TradePauseCard(
+                containerColor = TradePauseTheme.colors.cardSurfaceAlt,
+                contentPadding = PaddingValues(10.dp),
+                modifier = Modifier.weight(1f).testTag("behavioral_profile_separate_card"),
+              ) {
+                Text("پروفایل رفتار معاملاتی", style = MaterialTheme.typography.labelLarge)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  "الگوهای رفتاری گزارش‌شده توسط کاربر",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = TradePauseTheme.colors.secondaryText,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                val behLabel =
+                  behavioralSummary.assessmentSubscore?.let {
+                    "${PersianUtils.formatInt(it, numeralStyle)}٪"
+                  } ?: "داده ناکافی"
+                StatusBadge(
+                  text = behLabel,
+                  color =
+                    if (behavioralSummary.assessmentSubscore != null) MaterialTheme.colorScheme.primary
+                    else TradePauseTheme.colors.disabled,
+                )
+              }
+
+              TradePauseCard(
+                containerColor = TradePauseTheme.colors.cardSurfaceAlt,
+                contentPadding = PaddingValues(10.dp),
+                modifier = Modifier.weight(1f).testTag("situational_judgment_separate_card"),
+              ) {
+                Text("عملکرد در سناریوهای تصمیم‌گیری", style = MaterialTheme.typography.labelLarge)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  "میزان انتخاب پاسخ‌های همسو با فرایند تصمیم‌گیری ترجیحی",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = TradePauseTheme.colors.secondaryText,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                val sjLabel =
+                  situationalPerformance.processAlignmentPercent?.let { pct ->
+                    "${PersianUtils.formatPercent(pct, 0, numeralStyle)} (${
+                      PersianUtils.formatInt(situationalPerformance.preferredProcessCount, numeralStyle)
+                    }/${PersianUtils.formatInt(situationalPerformance.completedScenariosCount, numeralStyle)})"
+                  } ?: "داده ناکافی"
+                StatusBadge(
+                  text = sjLabel,
+                  color =
+                    if (situationalPerformance.hasSufficientData) TradePauseTheme.colors.cognitivePurple
+                    else TradePauseTheme.colors.disabled,
+                )
+              }
+            }
+          }
+        }
+
         if (activeAssessment != null) {
           item {
             TradePauseCard(borderColor = TradePauseTheme.colors.warning) {
-              Text("آزمون ناتمام در حال انتظار", style = MaterialTheme.typography.titleMedium, color = TradePauseTheme.colors.warning)
+              Text("آزمون خودارزیابی ناتمام در حال انتظار", style = MaterialTheme.typography.titleMedium, color = TradePauseTheme.colors.warning)
               Spacer(modifier = Modifier.height(4.dp))
               Text(
                 "پاسخ‌های قبلی شما به‌صورت خودکار ذخیره شده‌اند. می‌توانید دقیقاً از ادامه آن بازگردید.",
@@ -182,13 +336,101 @@ fun MindsetScreen(
           }
         }
 
+        // Method Card B — Decision Scenarios (200 scenarios)
         item {
-          TradePauseCard {
-            Text("موتور پرسش‌نامه تطبیقی آفلاین", style = MaterialTheme.typography.titleMedium)
+          TradePauseCard(
+            borderColor = TradePauseTheme.colors.cognitivePurple,
+            modifier = Modifier.testTag("decision_scenarios_method_card"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Science,
+                  contentDescription = "سناریوهای تصمیم‌گیری",
+                  tint = TradePauseTheme.colors.cognitivePurple,
+                )
+                Text("سناریوهای تصمیم‌گیری", style = MaterialTheme.typography.titleMedium)
+              }
+              StatusBadge(
+                text = "${PersianUtils.formatInt(allScenarios.size, numeralStyle)} سناریو",
+                color = TradePauseTheme.colors.cognitivePurple,
+              )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              "بررسی کیفیت تصمیم‌گیری در موقعیت‌های مختلف بازارهای مالی",
+              style = MaterialTheme.typography.bodySmall,
+              color = TradePauseTheme.colors.secondaryText,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+              text =
+                if (situationalPerformance.hasSufficientData) {
+                  "${PersianUtils.formatInt(situationalPerformance.completedScenariosCount, numeralStyle)} از ${
+                    PersianUtils.formatInt(allScenarios.size, numeralStyle)
+                  } سناریو تکمیل شده • همسویی با فرایند ترجیحی: ${
+                    PersianUtils.formatPercent(situationalPerformance.processAlignmentPercent ?: 0.0, 0, numeralStyle)
+                  }"
+                } else {
+                  "جلسات متوازن ۵، ۱۰، ۲۰ یا ۲۰۰ سناریویی با پوشش ۵۰ مفهوم، سطوح دشواری و زمینه‌های بازار"
+                },
+              style = MaterialTheme.typography.labelMedium,
+              color = TradePauseTheme.colors.info,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+              onClick = { onOpenDecisionLab(null) },
+              modifier = Modifier.fillMaxWidth().testTag("assessment_center_open_decision_lab"),
+            ) {
+              Icon(Icons.Outlined.Science, contentDescription = null)
+              Text(" ورود به آزمایشگاه تصمیم‌گیری (${PersianUtils.formatInt(allScenarios.size, numeralStyle)} سناریو)")
+            }
+          }
+        }
+
+        // Method Card A — Behavioral Self-Assessment (450 questions)
+        item {
+          TradePauseCard(modifier = Modifier.testTag("behavioral_self_assessment_method_card")) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Psychology,
+                  contentDescription = "خودارزیابی رفتاری",
+                  tint = MaterialTheme.colorScheme.primary,
+                )
+                Text("خودارزیابی رفتاری", style = MaterialTheme.typography.titleMedium)
+              }
+              StatusBadge(
+                text = "${PersianUtils.formatInt(allQuestions.size, numeralStyle)} سؤال",
+                color = MaterialTheme.colorScheme.primary,
+              )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              "شناخت الگوهای رفتاری، سوگیری‌های شناختی و واکنش‌های معاملاتی",
+              style = MaterialTheme.typography.bodySmall,
+              color = TradePauseTheme.colors.secondaryText,
+            )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-              "سؤال‌ها بر اساس بازار (${prefs?.preferredMarket ?: "رمزارز"})، سطح تجربه (${prefs?.experienceLevel ?: "متوسط"})، پاسخ‌های قبلی و بدون تکرار از بانک ۴۵۰ سؤالی انتخاب می‌شوند.",
-              style = MaterialTheme.typography.bodySmall,
+              "انتخاب تطبیقی بر اساس بازار (${prefs?.preferredMarket ?: "رمزارز"})، سطح تجربه (${prefs?.experienceLevel ?: "متوسط"}) و پاسخ‌های قبلی بدون تکرار.",
+              style = MaterialTheme.typography.labelSmall,
               color = TradePauseTheme.colors.secondaryText,
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -239,7 +481,7 @@ fun MindsetScreen(
                 readOnly = true,
                 label = { Text("انتخاب مفهوم رفتاری") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = topicMenuExpanded) },
-                modifier = Modifier.menuAnchor().fillMaxWidth(),
+                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true).fillMaxWidth(),
               )
               ExposedDropdownMenu(
                 expanded = topicMenuExpanded,
@@ -423,14 +665,85 @@ fun MindsetScreen(
           }
         }
       } else {
-        // 8.5 Behavioral History & Comparison
+        // Tab 2: Separate Situational Judgment Performance + Behavioral Self-Assessment History
+        item {
+          TradePauseCard(
+            borderColor = TradePauseTheme.colors.cognitivePurple,
+            modifier = Modifier.testTag("history_situational_judgment_card"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text("عملکرد در سناریوهای تصمیم‌گیری", style = MaterialTheme.typography.titleMedium)
+                Text(
+                  "میزان انتخاب پاسخ‌های همسو با فرایند تصمیم‌گیری ترجیحی",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = TradePauseTheme.colors.secondaryText,
+                )
+              }
+              StatusBadge(
+                text =
+                  situationalPerformance.processAlignmentPercent?.let {
+                    PersianUtils.formatPercent(it, 0, numeralStyle)
+                  } ?: "داده ناکافی",
+                color =
+                  if (situationalPerformance.hasSufficientData) TradePauseTheme.colors.cognitivePurple
+                  else TradePauseTheme.colors.disabled,
+              )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+              text = situationalPerformance.statusMessageFa,
+              style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = situationalPerformance.explanationFa,
+              style = MaterialTheme.typography.labelSmall,
+              color = TradePauseTheme.colors.secondaryText,
+            )
+            if (situationalPerformance.hasSufficientData) {
+              Spacer(modifier = Modifier.height(8.dp))
+              Text(
+                "تکمیل‌شده: ${PersianUtils.formatInt(situationalPerformance.completedScenariosCount, numeralStyle)} از ${
+                  PersianUtils.formatInt(situationalPerformance.totalActiveScenarios, numeralStyle)
+                } • انتخاب‌های همسو: ${PersianUtils.formatInt(situationalPerformance.preferredProcessCount, numeralStyle)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = TradePauseTheme.colors.info,
+              )
+              if (situationalPerformance.breakdownByDifficulty.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  situationalPerformance.breakdownByDifficulty.forEach { item ->
+                    StatusBadge(
+                      text = "${item.label}: ${PersianUtils.formatPercent(item.alignmentPercent, 0, numeralStyle)}",
+                      color = TradePauseTheme.colors.warning,
+                    )
+                  }
+                }
+              }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+              onClick = { onOpenDecisionLab(null) },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text("ادامه تمرین در آزمایشگاه تصمیم‌گیری")
+            }
+          }
+        }
+
+        // Behavioral History & Comparison
         val completed = assessments.filter { it.status == "COMPLETED" }
         if (completed.isEmpty()) {
           item {
             EmptyStateView(
               icon = Icons.Outlined.History,
-              title = "هنوز آزمونی تکمیل نشده است",
-              description = "پس از تکمیل اولین آزمون، سوابق و مقایسه روند تغییرات رفتاری شما در اینجا نمایش داده می‌شوند.",
+              title = "هنوز خودارزیابی رفتاری تکمیل نشده است",
+              description = "پس از تکمیل اولین آزمون خودارزیابی، سوابق و مقایسه روند تغییرات رفتاری شما در اینجا نمایش داده می‌شوند.",
               actionLabel = "شروع آزمون سریع",
               onAction = { launchAssessment(AssessmentType.SHORT) },
             )
@@ -442,7 +755,7 @@ fun MindsetScreen(
               val previous = completed[1].totalScore ?: 0.0
               val delta = latest - previous
               TradePauseCard {
-                Text("مقایسه دو ارزیابی اخیر", style = MaterialTheme.typography.titleMedium)
+                Text("مقایسه دو خودارزیابی رفتاری اخیر", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                   text =

@@ -13,6 +13,7 @@ import com.example.domain.engines.AnalyticsEngine
 import com.example.domain.engines.BackupManager
 import com.example.domain.engines.RiskCalculatorEngine
 import com.example.domain.engines.RuleEvaluationEngine
+import com.example.domain.engines.ScenarioSelectionEngine
 import com.example.domain.engines.ScoringEngine
 import com.example.domain.engines.TiltDetectorEngine
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +42,7 @@ class AppContainer(context: Context) {
 
   val scoringEngine = ScoringEngine(contentRepository)
   val adaptiveQuestionnaireEngine = AdaptiveQuestionnaireEngine(contentRepository)
+  val scenarioSelectionEngine = ScenarioSelectionEngine()
   val riskCalculatorEngine = RiskCalculatorEngine()
   val ruleEvaluationEngine = RuleEvaluationEngine()
   val tiltDetectorEngine = TiltDetectorEngine()
