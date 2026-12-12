@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -6,7 +8,7 @@ plugins {
 
 android {
   namespace = "com.example"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk = 36
 
   defaultConfig {
     applicationId = "ir.mehrdadjavadi.tradepause"
@@ -22,11 +24,35 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+      val cmStorePath = System.getenv("CM_KEYSTORE_PATH")
+      val cmStorePassword = System.getenv("CM_KEYSTORE_PASSWORD")
+      val cmKeyAlias = System.getenv("CM_KEY_ALIAS")
+      val cmKeyPassword = System.getenv("CM_KEY_PASSWORD")
+
+      val localProperties = Properties()
+      val localSigningFile = rootProject.file("keystore.properties")
+      if (localSigningFile.exists()) {
+        localSigningFile.inputStream().use { input ->
+          localProperties.load(input)
+        }
+      }
+
+      val signingStorePath = cmStorePath?.takeIf { it.isNotBlank() }
+        ?: localProperties.getProperty("storeFile")
+        ?: "TradePause-release-key.jks"
+      val signingStorePassword = cmStorePassword?.takeIf { it.isNotBlank() }
+        ?: localProperties.getProperty("storePassword")
+      val signingKeyAlias = cmKeyAlias?.takeIf { it.isNotBlank() }
+        ?: localProperties.getProperty("keyAlias")
+        ?: "tradepause-release"
+      val signingKeyPassword = cmKeyPassword?.takeIf { it.isNotBlank() }
+        ?: localProperties.getProperty("keyPassword")
+
+      val signingStoreFile = file(signingStorePath)
+      storeFile = if (signingStoreFile.isAbsolute) signingStoreFile else rootProject.file(signingStorePath)
+      storePassword = signingStorePassword
+      keyAlias = signingKeyAlias
+      keyPassword = signingKeyPassword
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")

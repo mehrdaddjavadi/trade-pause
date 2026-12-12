@@ -19,5 +19,7 @@ debug.keystore
 .android-preview/
 *.jks
 *.keystore
-release-keys/
-*keystore-credentials*
+/release-keys/
+*KEYSTORE*CREDENTIALS*.txt
+/keystore.properties
+/key.properties

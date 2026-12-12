@@ -1,0 +1,78 @@
+TRADEPAUSE BUILD REPORT
+=======================
+Build date/time: 2026-12-12
+Project root: E:\test\trade-pause
+
+PROJECT
+Application ID: ir.mehrdadjavadi.tradepause
+Namespace: com.example
+Compile SDK: 36
+Target SDK: 36
+Minimum SDK: 24
+Version code: 1
+Version name: 1.0
+Android Gradle Plugin: 9.1.1
+Gradle Wrapper: 9.3.1
+Kotlin: 2.4.21
+KSP: 2.3.14
+JDK: Eclipse Temurin OpenJDK 21.0.13.1+2
+
+COMPATIBILITY CHANGE
+The compile configuration changed from Android 36 minorApiLevel 1 to API 36 base because official installed SDK metadata provides platforms;android-36 and no Android 36.1 package was available. No application API usage required 36.1. AGP, Gradle, Kotlin, KSP, application ID, versionCode, and versionName remain unchanged.
+
+ENVIRONMENT
+JAVA_HOME: C:\Users\joiner\AppData\Local\TradePause\toolchain\jdk-21
+ANDROID_HOME: C:\Users\joiner\AppData\Local\Android\Sdk
+ANDROID_SDK_ROOT: C:\Users\joiner\AppData\Local\Android\Sdk
+SDK Platform: platforms;android-36 revision 2
+Build Tools: 36.0.0 and 36.1.0
+Platform Tools: 37.0.4
+local.properties: sdk.dir=C:/Users/joiner/AppData/Local/Android/Sdk
+
+REPOSITORIES
+Alibaba Google Maven mirror: https://maven.aliyun.com/repository/google
+Google Maven retained.
+Maven Central retained.
+Gradle Plugin Portal retained.
+KSP 2.3.14 implementation resolved through Maven Central/Gradle Plugin Portal.
+
+BUILD RESULTS
+Gradle help: BUILD SUCCESSFUL.
+Unit tests (:app:testDebugUnitTest): BUILD SUCCESSFUL in 2 minutes 32 seconds.
+Release APK (:app:assembleRelease): BUILD SUCCESSFUL in 3 minutes 13 seconds.
+Release APK source: app/build/outputs/apk/release/app-release.apk
+
+SIGNING
+Existing keystore: E:\test\trade-pause\TradePause-release-key.jks
+Existing credential file: E:\test\trade-pause\TradePause-keystore-credentials.txt
+Alias: tradepause-release
+Keystore: JKS
+Entry type: PrivateKeyEntry
+Keystore certificate SHA-256: A1:EB:69:83:DE:3A:E4:CD:F3:B8:2F:7A:28:EC:C0:43:4B:69:2B:2F:E2:A0:85:5F:44:91:60:AD:14:59:30:91
+APK signer certificate SHA-256: a1eb6983de3ae4cdf3b82f7a28ecc0434b692b2fe2a0855f449160ad14593091
+Fingerprint comparison: MATCH
+
+APK VERIFICATION
+Package ID: ir.mehrdadjavadi.tradepause
+Version code: 1
+Version name: 1.0
+Minimum SDK: 24
+Target SDK: 36
+Compile SDK: 36
+Debuggable flag: not present
+TestOnly flag: not present
+ZIP alignment: PASSED
+APKSIGNER: PASSED
+Signature scheme: APK Signature Scheme v2
+Number of signers: 1
+APK file SHA-256: BFD22FC672CD721A1FA69AADC221AFFFF3C92BCC18A90803E15E56D5B53045E3
+
+DELIVERABLE
+Final APK: E:\test\trade-pause\dist\cafebazaar\TradePause-release.apk
+Final APK size: 14614755 bytes
+AAB: not built, because Cafe Bazaar APK submission is the primary objective.
+Bundle signer .bin: not generated, because this is an APK-only deliverable.
+
+GIT SAFETY
+No reset, checkout, commit, or push was performed.
+Sensitive keystore and credential files remain outside the dist directory and are Git-ignored.
